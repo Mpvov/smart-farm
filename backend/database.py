@@ -273,8 +273,8 @@ def seed_data(conn: sqlite3.Connection):
         humi_val = round(75.0 - 10.0 * (hour % 12) / 12.0, 1)
         # Soil varies between 50 and 65
         soil_val = round(58.0 + 4.0 * (hour % 6) / 6.0, 1)
-        # Light varies between 0 and 5000
-        light_val = round(3000.0 if 6 <= (hour % 24) <= 18 else 100.0, 1)
+        # Light varies in percent (0-100%)
+        light_val = round(75.0 if 6 <= (hour % 24) <= 18 else 15.0, 1)
 
         cursor.execute("INSERT INTO telemetry (zone_id, device_id, metric, value, recorded_at) VALUES (?, 1, 'TEMP', ?, ?)", (zone_ids[0], temp_val, t_time))
         cursor.execute("INSERT INTO telemetry (zone_id, device_id, metric, value, recorded_at) VALUES (?, 1, 'HUMI', ?, ?)", (zone_ids[0], humi_val, t_time))

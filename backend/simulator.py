@@ -77,7 +77,7 @@ class TelemetrySimulator:
                 elif m == "SOIL":
                     val = round(55.0 + random.uniform(-2.0, 2.0), 1)
                 elif m == "LIGHT":
-                    val = round(2500.0 + random.uniform(-200.0, 300.0), 1)
+                    val = round(65.0 + random.uniform(-15.0, 15.0), 1)
 
                 # Insert telemetry
                 cursor.execute("""
