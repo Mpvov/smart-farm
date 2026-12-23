@@ -13,8 +13,13 @@ def hash_password(password: str) -> str:
 
 
 def get_db():
-    conn = sqlite3.connect(os.environ.get("SMARTFARM_DB_PATH", DB_PATH))
+    conn = sqlite3.connect(
+        os.environ.get("SMARTFARM_DB_PATH", DB_PATH),
+        timeout=5.0,
+    )
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL;")
+    conn.execute("PRAGMA busy_timeout=5000;")
     return conn
 
 
@@ -239,7 +244,7 @@ def seed_data(conn: sqlite3.Connection):
         (zone_ids[0], "TEMP", 18.0, 32.0, 15.0, 38.0, json.dumps([{"trigger": "ABOVE_DANGER_MAX", "action": "ALERT"}])),
         (zone_ids[0], "HUMI", 50.0, 85.0, 40.0, 95.0, None),
         (zone_ids[0], "SOIL", 45.0, 75.0, 30.0, 85.0, json.dumps([{"trigger": "BELOW_DANGER_MIN", "action": "ON", "target_metric": "PUMP"}])),
-        (zone_ids[0], "LIGHT", 1000.0, 8000.0, 500.0, 10000.0, None),
+        (zone_ids[0], "LIGHT", 25.0, 100.0, 10.0, 100.0, None),
     ]
     for zid, metric, wmin, wmax, dmin, dmax, auto_act in thresholds:
         cursor.execute("""
@@ -268,8 +273,8 @@ def seed_data(conn: sqlite3.Connection):
         humi_val = round(75.0 - 10.0 * (hour % 12) / 12.0, 1)
         # Soil varies between 50 and 65
         soil_val = round(58.0 + 4.0 * (hour % 6) / 6.0, 1)
-        # Light varies between 0 and 5000
-        light_val = round(3000.0 if 6 <= (hour % 24) <= 18 else 100.0, 1)
+        # Light varies in percent (0-100%)
+        light_val = round(75.0 if 6 <= (hour % 24) <= 18 else 15.0, 1)
 
         cursor.execute("INSERT INTO telemetry (zone_id, device_id, metric, value, recorded_at) VALUES (?, 1, 'TEMP', ?, ?)", (zone_ids[0], temp_val, t_time))
         cursor.execute("INSERT INTO telemetry (zone_id, device_id, metric, value, recorded_at) VALUES (?, 1, 'HUMI', ?, ?)", (zone_ids[0], humi_val, t_time))

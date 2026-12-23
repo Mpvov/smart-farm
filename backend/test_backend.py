@@ -229,3 +229,19 @@ def test_update_zone_thresholds():
     assert soil["danger_min"] == 25.0
     assert soil["auto_actions"][0]["target_device_id"] == 4
     assert soil["auto_actions"][0]["target_metric"] == "PUMP"
+
+
+def test_FR_BE_05_simulator_light_percent_range():
+    hist_res = client.get("/api/v1/zones/1/telemetry/history?metric=LIGHT&range=24h")
+    assert hist_res.status_code == 200
+    hist_values = [item["value"] for item in hist_res.json()["data"]]
+    assert hist_values
+    assert all(0.0 <= v <= 100.0 for v in hist_values)
+
+    asyncio.run(simulator._generate_step())
+
+    latest_res = client.get("/api/v1/zones/1/telemetry/latest")
+    assert latest_res.status_code == 200
+    light = latest_res.json()["data"]["metrics"]["LIGHT"]
+    assert light["unit"] == "%"
+    assert 0.0 <= light["value"] <= 100.0

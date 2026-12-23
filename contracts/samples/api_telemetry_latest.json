@@ -24,9 +24,9 @@
         "updated_at": "2026-11-07T15:45:00.947488+00:00"
       },
       "LIGHT": {
-        "value": 100.0,
-        "unit": "Lux",
-        "status": "CRITICAL",
+        "value": 75.0,
+        "unit": "%",
+        "status": "NORMAL",
         "updated_at": "2026-11-07T15:45:00.947488+00:00"
       }
     }

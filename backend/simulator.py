@@ -51,8 +51,16 @@ class TelemetrySimulator:
         cursor = conn.cursor()
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-        # Query all sensors
-        cursor.execute("SELECT id, hardware_uid, metrics_json, zone_id, is_simulated FROM devices WHERE type = 'SENSOR' AND status = 'ONLINE'")
+        # Skip real hardware sensors (is_simulated = 0) when MQTT bridge is active
+        from backend.mqtt_bridge import mqtt_bridge
+        if mqtt_bridge.is_enabled:
+            cursor.execute(
+                "SELECT id, hardware_uid, metrics_json, zone_id, is_simulated FROM devices WHERE type = 'SENSOR' AND status = 'ONLINE' AND is_simulated = 1"
+            )
+        else:
+            cursor.execute(
+                "SELECT id, hardware_uid, metrics_json, zone_id, is_simulated FROM devices WHERE type = 'SENSOR' AND status = 'ONLINE'"
+            )
         sensors = cursor.fetchall()
 
         for s in sensors:
@@ -69,7 +77,7 @@ class TelemetrySimulator:
                 elif m == "SOIL":
                     val = round(55.0 + random.uniform(-2.0, 2.0), 1)
                 elif m == "LIGHT":
-                    val = round(2500.0 + random.uniform(-200.0, 300.0), 1)
+                    val = round(65.0 + random.uniform(-15.0, 15.0), 1)
 
                 # Insert telemetry
                 cursor.execute("""
