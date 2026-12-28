@@ -550,7 +550,7 @@
 
       return `
         <div class="grid border-b border-[var(--border)] sticky top-0 bg-[var(--card)] z-10" style="grid-template-columns: 310px 1fr;">
-          <div class="py-2 pr-3 flex items-center text-xs font-semibold text-[var(--muted-foreground)]">Mã · Đầu việc · Vai trò</div>
+          <div class="py-2 pl-2.5 pr-3 flex items-center text-xs font-semibold text-[var(--muted-foreground)]">Mã · Đầu việc · Vai trò</div>
           <div class="grid" style="grid-template-columns: repeat(${totalCols}, minmax(0, 1fr));">${dayCells}</div>
         </div>
       `;
@@ -591,7 +591,7 @@
       return `
         <div data-task="${t.id}" class="gantt-row grid items-center border-b border-[var(--card-border)] hover:bg-[var(--content)] cursor-pointer ${rowOpacity}"
              style="grid-template-columns: 310px 1fr; ${sel && t.id === sel.sel ? 'background: color-mix(in srgb, var(--primary) 10%, transparent);' : ''}">
-          <div class="py-2 pr-2 min-w-0 ${isReviewRow ? 'pl-3' : ''}">
+          <div class="py-2 pr-2 min-w-0 ${isReviewRow ? 'pl-5' : 'pl-2.5'}">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-mono font-semibold text-xs ${done ? 'text-[var(--success)]' : (t.critical && !isReviewRow ? 'text-[var(--error)]' : 'text-[var(--foreground)]')}">${done ? '✓ ' : ''}${t.id}${t.critical ? ' ★' : ''}</span>
               <span class="text-xs ${done ? 'line-through text-[var(--muted-foreground)]' : (isReviewRow ? 'text-[var(--muted-foreground)]' : 'text-[var(--foreground)]')} truncate max-w-[175px]" title="${t.title}">${t.title}</span>
