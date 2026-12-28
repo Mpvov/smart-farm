@@ -79,7 +79,7 @@ Hệ thống phân quyền chuẩn hóa theo 2 nhóm tác nhân:
 ## 5. QUY CHUẨN THIẾT KẾ CHO TỪNG MÀN HÌNH (RESPONSIVE WEB)
 
 1. **`SCR-01` (Login & Auth):**
-   - Form đăng nhập email/mật khẩu, ghi nhớ phiên, thông báo lỗi nếu sai thông tin xác thực.
+   - Form đăng nhập email/mật khẩu, lưu phiên tối đa 24h (hủy phiên khi đăng xuất), thông báo lỗi nếu sai thông tin xác thực.
    - Hỗ trợ phân luồng 2 vai trò đăng nhập (Admin và Operator).
 2. **`SCR-02` (Live Dashboard):**
    - Bộ chọn phân cấp: Chọn Nông trại (Farm) $\rightarrow$ Chọn Khu vực canh tác (Zone).
@@ -109,7 +109,7 @@ Hệ thống phân quyền chuẩn hóa theo 2 nhóm tác nhân:
    - Form thêm mới tài khoản, phân quyền vai trò và khóa/mở khóa tài khoản.
 9. **`SCR-09` (Farm & Zone Management):**
    - Danh sách cây phân cấp Nông trại (Farm) và Khu vực canh tác (Zone).
-   - Thông tin chi tiết Zone: Mã Zone, Tên khu, Diện tích ($m^2$), Loại cây trồng canh tác (1 Crop per Zone), Vị trí/Tọa độ.
+   - Thông tin chi tiết Zone: Mã Zone, Tên khu, Diện tích ($m^2$), Loại cây trồng canh tác (1 Crop per Zone), Mô tả khu vực (vị trí/địa chỉ lưu ở cấp Farm).
    - Thao tác Thêm/Sửa/Xóa Nông trại và Phân khu canh tác.
 10. **`SCR-10` (Device Inventory & Assignment):**
     - Danh mục quản lý thiết bị: Mã thiết bị (Hardware ID/UID), Tên thiết bị, Phân loại (Cảm biến / Chấp hành), Giao thức kết nối, Zone đang được phân bổ, Trạng thái kết nối (Online / Offline).

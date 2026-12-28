@@ -24,7 +24,7 @@
 ## Cần làm
 
 - [ ] Thống nhất giữa `Q`, `H`, `P` nơi thực thi Rule ngưỡng & Scheduler lịch trình và hành vi mong đợi khi đứt Internet.
-- [ ] Chốt định dạng gói tin lệnh, bản tin ACK xác nhận trạng thái thật và tham số thời gian chạy tối đa (`max_duration`) chống tràn/quá nhiệt.
+- [ ] Chốt định dạng gói tin lệnh, chuỗi trạng thái `Pending` → ACK thật / Timeout xuyên suốt `Backend ↔ Gateway ↔ Firmware ↔ SCR-03` (chấm dứt trả cứng `SUCCESS` trước khi phần cứng phản hồi) và tham số thời gian chạy tối đa (`max_duration`) chống tràn/quá nhiệt.
 - [ ] Đồng bộ `docs/ARCHITECTURE.md` (và `contracts/` + test nếu có thay đổi format); chạy `scripts/check.ps1` xanh.
 
 ## Lưu ý

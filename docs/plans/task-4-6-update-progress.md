@@ -25,6 +25,7 @@
 
 - [ ] Đối chiếu thực tế các đầu việc `1.1` → `5.4` và đánh dấu đúng trạng thái hoàn thành (hoặc ghi rõ hạng mục chưa xong nếu còn tồn đọng).
 - [ ] Cập nhật đường dẫn các ADR mới trong `docs/decisions/` vào bảng tổng hợp tiến độ.
+- [ ] Cập nhật phần phân công thực tế theo ký hiệu viết tắt (`P`, `N`, `Q`, `H`) khớp bảng đóng góp trong báo cáo (tên đầy đủ chỉ ghi trong `report/`, giữ nguyên nguyên tắc ẩn tên thật ở các file quản trị repo).
 - [ ] Chạy `scripts/check.ps1` xanh để đảm bảo không lỗi format hay ID.
 
 ## Lưu ý

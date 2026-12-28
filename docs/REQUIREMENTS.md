@@ -6,7 +6,7 @@ Mã module: FW (firmware), GW (gateway), BE (backend), FE (frontend). ID mới =
 ## Firmware
 
 **FR-FW-01 · Đọc cảm biến và hiển thị tại chỗ**
-Hệ thống phải hỗ trợ mạch vi điều khiển đọc dữ liệu định kỳ từ cảm biến DHT20, độ ẩm đất, ánh sáng, khoảng cách và hiển thị thông số tóm tắt lên màn hình LCD 16x2 tại hiện trường.
+Hệ thống phải hỗ trợ mạch vi điều khiển đọc dữ liệu định kỳ từ cảm biến DHT20, độ ẩm đất, ánh sáng và hiển thị thông số tóm tắt lên màn hình LCD 16x2 tại hiện trường.
 Phục vụ: UC-06
 
 ## Gateway
@@ -84,7 +84,7 @@ Hệ thống phải đổi màu trực quan các thẻ đo đạc (xanh lá: bì
 Phục vụ: UC-06
 
 **FR-FE-04 · Giao diện can thiệp điều khiển thủ công**
-Hệ thống phải cung cấp các nút công tắc bật/tắt tức thì và thanh trượt điều chỉnh cho người vận hành trên giao diện Responsive Web (hỗ trợ Desktop và Mobile).
+Hệ thống phải cung cấp các nút công tắc bật/tắt tức thì cho người vận hành trên giao diện Responsive Web (hỗ trợ Desktop và Mobile).
 Phục vụ: UC-08
 
 **FR-FE-05 · Giao diện tra cứu và lọc nhật ký hoạt động**
@@ -104,7 +104,7 @@ Phục vụ: UC-12
 ## Phi chức năng
 
 **NFR-01 · Độ trễ phản hồi**
-Hệ thống phải đảm bảo thời gian đáp ứng lệnh điều khiển thủ công không quá 2.0 giây và chu kỳ cập nhật dữ liệu cảm biến mới lên giao diện không quá 3.0 giây trong điều kiện mạng ổn định.
+Hệ thống phải đảm bảo thời gian đáp ứng lệnh điều khiển thủ công không quá 2.0 giây và độ trễ truyền gói dữ liệu cảm biến từ Gateway lên giao diện không quá 3.0 giây trong điều kiện mạng ổn định (chu kỳ lấy mẫu định kỳ tuân theo UR-01 và hạn mức MQTT Broker đã chốt trong `docs/decisions/`).
 
 **NFR-02 · Tính toàn vẹn dữ liệu**
 Hệ thống phải lưu trữ dữ liệu nhật ký hoạt động và số đo cảm biến theo cơ chế chỉ ghi (Append-only) với tỷ lệ thất thoát 0%, chặn tuyệt đối các thao tác sửa hoặc xóa bản ghi qua API.

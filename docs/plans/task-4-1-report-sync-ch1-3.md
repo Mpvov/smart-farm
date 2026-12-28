@@ -24,7 +24,8 @@
 ## Cần làm
 
 - [ ] Đối chiếu danh sách thiết bị, giới hạn phạm vi và mục tiêu trong `Introduction.tex` và `Device.tex` với phần cứng/kiến trúc đã chốt ở `3.1`.
-- [ ] Cập nhật `UserRequirement.tex` và `UseCase.tex` khớp đúng 8 UR, 13 UC, 10 màn hình (`SCR-01`..`SCR-10`) và mô hình phân quyền `Admin`/`Operator`.
+- [ ] Cập nhật `UserRequirement.tex` và `UseCase.tex` khớp đúng 8 UR, 13 UC, 10 màn hình (`SCR-01`..`SCR-10`), mô hình phân quyền `Admin`/`Operator`, cùng các điều chỉnh đã chốt ở `FR-FW-01` (3 cảm biến thật, bỏ cảm biến khoảng cách), `FR-FE-04` (nút ON/OFF), `NFR-01` (tách độ trễ và chu kỳ lấy mẫu), `SCR-01` và `SCR-09`.
+- [ ] Bổ sung bảng phân công công việc & đóng góp của 4 thành viên vào báo cáo để đáp ứng tiêu chí làm việc nhóm (`L.O.4` trong `docs/sources/de-cuong.pdf`).
 - [ ] Rà lỗi chính tả, thuật ngữ thống nhất và chạy `scripts/check.ps1` xác nhận không còn ID sai hoặc chưa định nghĩa trong `*.tex`.
 
 ## Lưu ý

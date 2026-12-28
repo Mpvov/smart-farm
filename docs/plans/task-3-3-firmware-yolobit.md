@@ -23,8 +23,8 @@
 
 ## Cần làm
 
-- [ ] Kiểm tra đọc cảm biến (DHT20, độ ẩm đất, ánh sáng, khoảng cách) và hiển thị ổn định lên LCD 16x2 theo đúng khung `contracts/uart.md`.
-- [ ] Hiện thực gửi bản tin xác nhận ACK sau khi thực thi lệnh điều khiển Relay/LED qua Serial.
+- [ ] Kiểm tra đọc cảm biến (DHT20, độ ẩm đất, ánh sáng) và hiển thị ổn định lên LCD 16x2 theo đúng khung `contracts/uart.md`; đồng bộ chu kỳ gửi cảm biến theo quyết định ở `3.1`.
+- [ ] Ghép bộ đệm khung `!ZONE:KEY:VAL#` khi đọc Serial (không so khớp chuỗi thô dễ mất lệnh khi gói tin bị cắt đoạn) và gửi `print` ACK thật sau mỗi lệnh đóng/ngắt Relay/LED nhận từ UART.
 - [ ] Hiện thực cảnh báo tại chỗ (còi/LED) khi vượt ngưỡng nguy hiểm và thử nghiệm trực tiếp trên kit Yolo:Bit thật.
 
 ## Lưu ý
