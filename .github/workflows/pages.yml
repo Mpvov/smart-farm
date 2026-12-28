@@ -5,6 +5,7 @@ on:
     branches: ["main"]
     paths:
       - "docs/plans/index.html"
+      - "docs/plans/status.json"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -30,6 +31,7 @@ jobs:
         run: |
           mkdir -p _site
           cp docs/plans/index.html _site/index.html
+          cp docs/plans/status.json _site/status.json
           touch _site/.nojekyll
       - uses: actions/upload-pages-artifact@v3
         with:
