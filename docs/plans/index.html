@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kế hoạch &amp; Overview Roadmap — Smart Farm (28/12 → 05/01)</title>
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('sf_theme_v1');
+        var isDark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.classList.toggle('dark', isDark);
+      } catch (_) {}
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --card: #ffffff;
+      --content: #f1f5f9;
+      --border: #cbd5e1;
+      --card-border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --placeholder: #94a3b8;
+      --code-foreground: #be185d;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --success: #15803d;
+      --warning: #b45309;
+      --error: #dc2626;
+      --chart-1: #2563eb;
+      --chart-2: #0d9488;
+      --chart-3: #d97706;
+      --chart-4: #7c3aed;
+      --chart-5: #475569;
+    }
+    html.dark {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #0b1220;
+      --border: #334155;
+      --card-border: #293548;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --placeholder: #64748b;
+      --code-foreground: #f472b6;
+      --primary: #3b82f6;
+      --primary-foreground: #ffffff;
+      --success: #4ade80;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --chart-1: #60a5fa;
+      --chart-2: #2dd4bf;
+      --chart-3: #fbbf24;
+      --chart-4: #a78bfa;
+      --chart-5: #cbd5e1;
+    }
+    .buffer-hatch {
+      background-image: repeating-linear-gradient(
+        -45deg,
+        transparent,
+        transparent 4px,
+        color-mix(in srgb, var(--foreground) 18%, transparent) 4px,
+        color-mix(in srgb, var(--foreground) 18%, transparent) 7px
+      );
+    }
+    .svg-edge, .tree-edge {
+      transition: opacity 0.16s ease, stroke-width 0.16s ease;
+    }
+    .svg-node, .tree-node {
+      transition: opacity 0.16s ease;
+      cursor: pointer;
+    }
+    .gantt-row {
+      transition: opacity 0.15s ease, background-color 0.15s ease;
+    }
+    .stage-pill {
+      transition: opacity 0.15s ease;
+    }
+    .stage-pill:hover {
+      opacity: 0.9;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-3 sm:p-5 md:p-6 m-0">
+  <div class="max-w-7xl mx-auto space-y-4 min-w-0">
+
+    <!-- Unified Header -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h1 id="main-heading" class="text-lg font-semibold tracking-tight text-[var(--foreground)]">
+            Pipeline DAG &amp; Calendar Gantt — Smart Farm
+          </h1>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1">
+            29 phiếu từ <a href="https://github.com/Mpvov/smart-farm/tree/main/docs/plans" target="_blank" rel="noopener" class="underline hover:opacity-80"><code class="text-[var(--code-foreground)]">docs/plans/</code></a> · Lịch liên tục <span class="font-medium text-[var(--foreground)]">28/12/2026 → 05/01/2027</span> (9 ngày, không nghỉ 01/01)
+          </p>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" id="theme-toggle-btn" class="px-3 py-2 rounded-lg text-xs font-medium bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] hover:opacity-85 transition-opacity cursor-pointer">Tối</button>
+          <button type="button" id="toggle-mode-btn" class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition-opacity cursor-pointer">
+            Overview Roadmap →
+          </button>
+        </div>
+      </div>
+
+      <!-- KPI Strip -->
+      <div id="kpi-strip" class="flex flex-wrap gap-2 text-xs"></div>
+
+      <!-- Schedule Mode Controls -->
+      <div id="schedule-controls" class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--card-border)]">
+        <div role="tablist" class="flex items-center gap-1 overflow-x-auto whitespace-nowrap">
+          <button type="button" data-sched-tab="gantt-person" class="sched-tab-btn px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">Gantt · Theo người</button>
+          <button type="button" data-sched-tab="gantt-phase" class="sched-tab-btn px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">Gantt · Giai đoạn</button>
+          <button type="button" data-sched-tab="dag" class="sched-tab-btn px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">Pipeline DAG</button>
+          <button type="button" data-sched-tab="workload" class="sched-tab-btn px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">Workload Heatmap</button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <select id="pic-filter" aria-label="Lọc theo PIC" class="px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] text-xs focus:outline-none">
+            <option value="ALL">Người: Tất cả (29)</option>
+            <option value="N">N (8 PIC)</option>
+            <option value="P">P (5 PIC · 12 Duyệt)</option>
+            <option value="Q">Q (4 PIC · 3 Duyệt)</option>
+            <option value="H">H (2 PIC · 4 Duyệt/Follow)</option>
+            <option value="Cả nhóm">Cả nhóm (10 PIC · 2 Follow)</option>
+          </select>
+
+          <label id="review-toggle-wrap" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer select-none">
+            <input id="toggle-review" type="checkbox" class="accent-[var(--primary)]" />
+            Hiện việc Duyệt/Follow
+          </label>
+
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer select-none">
+            <input id="toggle-buffer" type="checkbox" checked class="accent-[var(--primary)]" />
+            Buffer (+1d)
+          </label>
+
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer select-none">
+            <input id="toggle-critical" type="checkbox" class="accent-[var(--error)]" />
+            Chỉ đường găng
+          </label>
+        </div>
+      </div>
+
+      <!-- Roadmap Mode Controls -->
+      <div id="roadmap-controls" class="hidden space-y-3 pt-3 border-t border-[var(--card-border)]">
+        <div class="overflow-x-auto pb-1">
+          <div id="flow-strip" class="flex items-stretch gap-2 min-w-[780px]"></div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div role="tablist" class="flex items-center gap-1 overflow-x-auto whitespace-nowrap">
+            <button type="button" data-road-tab="board" class="road-tab-btn px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">Bảng Overview Roadmap</button>
+            <button type="button" data-road-tab="tree" class="road-tab-btn px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors">Sơ đồ Cây Phân rã (SVG)</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <input id="search-input" type="search" placeholder="Tìm mã hoặc từ khóa..." class="px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--placeholder)] text-xs w-44 focus:outline-none" />
+            <select id="pic-filter-road" aria-label="Lọc theo PIC" class="px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] text-xs focus:outline-none">
+              <option value="ALL">PIC: Tất cả (29)</option>
+              <option value="N">PIC: N (8)</option>
+              <option value="P">PIC: P (5)</option>
+              <option value="Q">PIC: Q (4)</option>
+              <option value="H">PIC: H (2)</option>
+              <option value="Cả nhóm">PIC: Cả nhóm (10)</option>
+            </select>
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)] cursor-pointer select-none">
+              <input id="toggle-critical-road" type="checkbox" class="accent-[var(--error)]" />
+              Chỉ đường găng (★)
+            </label>
+            <button type="button" id="reset-filters" class="px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xs hidden">
+              Xóa lọc
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Shared Legend -->
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--muted-foreground)]">
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span class="font-medium text-[var(--foreground)]">Chú giải:</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background: var(--chart-1);"></span>N (DB &amp; HTTT)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background: var(--chart-2);"></span>P (Auth/Audit/E2E)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background: var(--chart-3);"></span>Q (IoT ADR &amp; Auto)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background: var(--chart-4);"></span>H (FW &amp; Gateway)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background: var(--chart-5);"></span>Cả nhóm</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-2.5 rounded-sm inline-block border border-dashed border-[var(--muted-foreground)]"></span>Duyệt/Follow</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-2.5 rounded-sm inline-block border border-[var(--border)] buffer-hatch"></span>Buffer (+1d)</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-sm inline-block border-2" style="border-color: var(--error);"></span>Đường găng (★)</span>
+        </div>
+        <span>Tiến độ lưu cục bộ (localStorage), đồng bộ giữa 2 màn.</span>
+      </div>
+    </header>
+
+    <!-- Main: Schedule Mode -->
+    <main id="mode-schedule" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 min-w-0">
+      <div id="view-gantt-person" class="w-full overflow-x-auto"></div>
+      <div id="view-gantt-phase" class="hidden w-full overflow-x-auto"></div>
+      <div id="view-dag" class="hidden w-full overflow-x-auto"></div>
+      <div id="view-workload" class="hidden w-full overflow-x-auto"></div>
+    </main>
+
+    <!-- Main: Roadmap Mode -->
+    <main id="mode-roadmap" class="hidden min-w-0">
+      <div id="view-board" class="space-y-4"></div>
+      <div id="view-tree" class="hidden bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 sm:p-4 overflow-x-auto"></div>
+    </main>
+
+    <!-- Shared Inspector / Detail Panel -->
+    <section id="inspector" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 text-xs"></section>
+
+  </div>
+
+  <script>
+    const DAYS = [
+      { key: '2026-12-28', dow: 'T2', label: '28/12' },
+      { key: '2026-12-29', dow: 'T3', label: '29/12' },
+      { key: '2026-12-30', dow: 'T4', label: '30/12' },
+      { key: '2026-12-31', dow: 'T5', label: '31/12' },
+      { key: '2027-01-01', dow: 'T6', label: '01/01', note: 'Tết DL' },
+      { key: '2027-01-02', dow: 'T7', label: '02/01' },
+      { key: '2027-01-03', dow: 'CN', label: '03/01' },
+      { key: '2027-01-04', dow: 'T2', label: '04/01' },
+      { key: '2027-01-05', dow: 'T3', label: '05/01', note: 'CHỐT' }
+    ];
+    const DAY_IDX = Object.fromEntries(DAYS.map((d, i) => [d.key, i]));
+
+    const PIC_ORDER = ['N', 'P', 'Q', 'H', 'Cả nhóm'];
+    const PIC_COLOR = {
+      'N': 'var(--chart-1)',
+      'P': 'var(--chart-2)',
+      'Q': 'var(--chart-3)',
+      'H': 'var(--chart-4)',
+      'Cả nhóm': 'var(--chart-5)'
+    };
+
+    const PHASES = [
+      {
+        id: 1,
+        short: 'Backend & CSDL',
+        goal: 'Hoàn thiện Backend: chuẩn hóa CSDL, tự động hóa theo ngưỡng, chạy lịch trình nền, phát hiện bất thường thiết bị và thực thi phân quyền RBAC + Audit Log đúng tác nhân.',
+        window: '28/12 → 02/01',
+        color: 'var(--chart-1)'
+      },
+      {
+        id: 2,
+        short: 'Trọng tâm HTTT',
+        goal: 'Hoàn thiện trọng tâm HTTT: báo cáo động đa chiều tính KPI thật từ CSDL, tùy biến bộ lọc/hiển thị và xuất file Excel (.xlsx), CSV, PDF.',
+        window: '30/12 → 03/01',
+        color: 'var(--chart-2)'
+      },
+      {
+        id: 3,
+        short: 'IoT & E2E phần cứng',
+        goal: 'Chốt kiến trúc IoT (ADR Broker/CSDL/Realtime, chốt cơ chế đồng bộ ngưỡng/lịch xuống Gateway) và nghiệm thu End-to-End phần cứng thật Yolo:Bit ↔ Gateway ↔ MQTT ↔ Web (độ trễ < 2s, chịu lỗi mất mạng).',
+        window: '28/12 → 03/01',
+        color: 'var(--chart-3)'
+      },
+      {
+        id: 4,
+        short: 'Báo cáo LaTeX',
+        goal: 'Viết hoàn chỉnh Báo cáo Cuối kỳ LaTeX (bổ sung chương Thiết kế hệ thống, Hiện thực 4 tầng, Thực nghiệm & Kiểm thử, Tài liệu tham khảo) và cập nhật tiến độ.',
+        window: '28/12 → 05/01',
+        color: 'var(--chart-4)'
+      },
+      {
+        id: 5,
+        short: 'Slide & Demo',
+        goal: 'Chuẩn bị Slide, quay video dự phòng và diễn tập kịch bản Demo Cuối kỳ phủ đủ 5 Module cùng 9 tiêu chí nghiệm thu.',
+        window: '02/01 → 05/01',
+        color: 'var(--chart-5)'
+      }
+    ];
+
+    const TASKS = [
+      { id: '1.1', file: 'task-1-1-database-erd.md', title: 'Chuẩn hóa DB (ERD + ADR)', desc: 'Chuẩn hóa thiết kế Database (ERD chuẩn hóa + chốt ADR).', phase: 1, pic: 'N', review: 'P', reviewers: ['P'], start: '2026-12-28', target: '2026-12-28', deadline: '2026-12-29', deps: [], critical: true },
+      { id: '1.2', file: 'task-1-2-postgresql.md', title: 'Chuyển DB sang PostgreSQL', desc: 'Chuyển Database sang PostgreSQL (giữ khả năng chạy test/CI ổn định).', phase: 1, pic: 'N', review: 'P', reviewers: ['P'], start: '2026-12-28', target: '2026-12-29', deadline: '2026-12-30', deps: ['1.1'], critical: true },
+      { id: '1.3', file: 'task-1-3-auth-rbac.md', title: 'Xác thực & RBAC theo Farm', desc: 'Bảo mật xác thực (mật khẩu, hạn phiên, hồ sơ cá nhân, hủy phiên khi đăng xuất) và thực thi phân quyền RBAC (Admin/Operator theo Farm) trên toàn bộ API.', phase: 1, pic: 'P', review: 'Q', reviewers: ['Q'], start: '2026-12-29', target: '2026-12-30', deadline: '2026-12-31', deps: ['1.2'], critical: false },
+      { id: '1.4', file: 'task-1-4-audit-log.md', title: 'Audit Log đúng tác nhân', desc: 'Chuẩn hóa Audit Log ghi đúng tác nhân thao tác, đầy đủ ngữ cảnh, giá trị thay đổi và đảm bảo bất biến.', phase: 1, pic: 'P', review: 'Q', reviewers: ['Q'], start: '2026-12-30', target: '2026-12-30', deadline: '2026-12-31', deps: ['1.3'], critical: false },
+      { id: '1.5', file: 'task-1-5-admin-crud.md', title: 'CRUD quản trị còn thiếu', desc: 'Hoàn thiện CRUD quản trị còn thiếu (Sửa/Xóa/Khóa cho User, Farm, Zone, Device, Schedule).', phase: 1, pic: 'P', review: 'Q', reviewers: ['Q'], start: '2026-12-30', target: '2026-12-31', deadline: '2027-01-01', deps: ['1.3'], critical: false },
+      { id: '1.6', file: 'task-1-6-automation-scheduler-realtime.md', title: 'Auto, Scheduler & RT', desc: 'Tự động hóa theo ngưỡng (chống dao động), chuyển đổi chế độ AUTO/MANUAL, chạy Scheduler lịch trình nền và đẩy cảnh báo + trạng thái thiết bị realtime lên giao diện.', phase: 1, pic: 'Q', review: 'P (Follow: H)', reviewers: ['P', 'H'], start: '2026-12-30', target: '2026-12-31', deadline: '2027-01-01', deps: ['1.2', '3.2'], critical: true },
+      { id: '1.7', file: 'task-1-7-anomaly-detection.md', title: 'Phát hiện bất thường', desc: 'Phát hiện bất thường thiết bị (cảnh báo mất kết nối OFFLINE và thiết bị chạy nhưng cảm biến không đổi).', phase: 1, pic: 'Q', review: 'P (Follow: H)', reviewers: ['P', 'H'], start: '2026-12-31', target: '2027-01-01', deadline: '2027-01-02', deps: ['1.6'], critical: false },
+
+      { id: '2.1', file: 'task-2-1-business-questions.md', title: 'Câu hỏi nghiệp vụ HTTT', desc: 'Xác định câu hỏi nghiệp vụ cần trả lời.', phase: 2, pic: 'N', review: 'P', reviewers: ['P'], start: '2026-12-30', target: '2026-12-30', deadline: '2026-12-31', deps: [], critical: false },
+      { id: '2.2', file: 'task-2-2-kpi-metrics.md', title: 'Xác định Metric/KPI', desc: 'Xác định Metric đại diện cho từng câu hỏi.', phase: 2, pic: 'N', review: 'P', reviewers: ['P'], start: '2026-12-30', target: '2026-12-30', deadline: '2026-12-31', deps: ['2.1'], critical: false },
+      { id: '2.3', file: 'task-2-3-chart-selection.md', title: 'Chọn Chart đại diện', desc: 'Chọn Chart đại diện cho từng Metric.', phase: 2, pic: 'N', review: 'P', reviewers: ['P'], start: '2026-12-30', target: '2026-12-31', deadline: '2027-01-01', deps: ['2.2'], critical: false },
+      { id: '2.4', file: 'task-2-4-data-story.md', title: 'Xây dựng Data Story', desc: 'Xây dựng Story thường ngày cần kể từ dữ liệu.', phase: 2, pic: 'N', review: 'P', reviewers: ['P'], start: '2026-12-31', target: '2026-12-31', deadline: '2027-01-01', deps: ['2.3'], critical: false },
+      { id: '2.5', file: 'task-2-5-dynamic-reports-kpi.md', title: 'KPI thật & bộ lọc động', desc: 'Hiện thực số liệu thật, bộ lọc động và tùy biến hiển thị báo cáo.', phase: 2, pic: 'N', review: 'P', reviewers: ['P'], start: '2026-12-31', target: '2027-01-01', deadline: '2027-01-02', deps: ['1.2', '2.3', '2.4'], critical: true },
+      { id: '2.6', file: 'task-2-6-report-audit-export.md', title: 'Export & lọc Nhật ký', desc: 'Hiện thực tải, xuất báo cáo (Excel .xlsx, CSV, PDF) và lọc/xuất Nhật ký hoạt động.', phase: 2, pic: 'N', review: 'P', reviewers: ['P'], start: '2027-01-01', target: '2027-01-02', deadline: '2027-01-03', deps: ['1.4', '2.5'], critical: true },
+
+      { id: '3.1', file: 'task-3-1-iot-architecture-adr.md', title: 'Chốt ADR kiến trúc IoT', desc: 'Chốt các quyết định kiến trúc IoT và viết ADR (Broker, kiểu kết nối thiết bị, cơ chế đăng ký thiết bị, giao thức realtime).', phase: 3, pic: 'Q', review: 'H', reviewers: ['H'], start: '2026-12-28', target: '2026-12-28', deadline: '2026-12-29', deps: [], critical: true },
+      { id: '3.2', file: 'task-3-2-config-sync-design.md', title: 'Đồng bộ ngưỡng BE–GW', desc: 'Chốt cơ chế đồng bộ ngưỡng và lịch trình giữa Backend và Gateway (chạy tập trung hay đồng bộ xuống biên).', phase: 3, pic: 'Q', review: 'Follow: H', reviewers: ['H'], start: '2026-12-28', target: '2026-12-29', deadline: '2026-12-30', deps: ['3.1'], critical: true },
+      { id: '3.3', file: 'task-3-3-firmware-yolobit.md', title: 'Firmware Yolo:Bit', desc: 'Hoàn thiện Firmware Yolo:Bit (phản hồi xác nhận ACK sau lệnh điều khiển và cảnh báo tại chỗ khi vượt ngưỡng).', phase: 3, pic: 'H', review: 'P', reviewers: ['P'], start: '2026-12-29', target: '2026-12-30', deadline: '2026-12-31', deps: ['3.2'], critical: false },
+      { id: '3.4', file: 'task-3-4-python-gateway.md', title: 'Python Gateway', desc: 'Hoàn thiện Python Gateway (đồng bộ theo Broker đã chốt, bộ đệm mất mạng và tự ngắt an toàn tại biên).', phase: 3, pic: 'H', review: 'P', reviewers: ['P'], start: '2026-12-30', target: '2026-12-31', deadline: '2027-01-01', deps: ['3.1', '3.2'], critical: true },
+      { id: '3.5', file: 'task-3-5-e2e-hardware-verification.md', title: 'E2E phần cứng thật', desc: 'Kiểm thử End-to-End phần cứng thật và đo kiểm chỉ tiêu (điều khiển 2 chiều Web ↔ Yolo:Bit, đo độ trễ phản hồi và kịch bản mất mạng/khôi phục).', phase: 3, pic: 'P', review: 'Follow: Cả nhóm', reviewers: ['Cả nhóm'], start: '2027-01-01', target: '2027-01-02', deadline: '2027-01-03', deps: ['1.6', '3.3', '3.4'], critical: true },
+
+      { id: '4.1', file: 'task-4-1-report-sync-ch1-3.md', title: 'Đồng bộ Chương 1–3', desc: 'Rà soát và đồng bộ lại Chương 1–3 (cập nhật thiết bị, yêu cầu và Use Case khớp bản cuối kỳ).', phase: 4, pic: 'P', review: 'Follow: Cả nhóm', reviewers: ['Cả nhóm'], start: '2026-12-28', target: '2026-12-29', deadline: '2026-12-30', deps: ['3.1'], critical: false },
+      { id: '4.2', file: 'task-4-2-report-system-design.md', title: 'Ch Thiết kế hệ thống', desc: 'Viết Chương Thiết kế hệ thống (kiến trúc tổng thể, ERD chuẩn hóa, giao thức giao tiếp và thiết kế giao diện).', phase: 4, pic: 'Cả nhóm', review: 'Cả nhóm', reviewers: [], start: '2026-12-31', target: '2027-01-01', deadline: '2027-01-02', deps: ['1.1', '3.1', '3.2'], critical: false },
+      { id: '4.3', file: 'task-4-3-report-implementation.md', title: 'Ch Hiện thực 4 tầng', desc: 'Viết Chương Hiện thực hệ thống (Firmware, Gateway, Backend, Frontend và phân hệ Báo cáo động HTTT).', phase: 4, pic: 'Cả nhóm', review: 'Cả nhóm', reviewers: [], start: '2027-01-01', target: '2027-01-02', deadline: '2027-01-03', deps: ['1.7', '2.6', '3.3', '3.4'], critical: false },
+      { id: '4.4', file: 'task-4-4-report-experiments-testing.md', title: 'Ch Thực nghiệm & Test', desc: 'Viết Chương Thực nghiệm, Kiểm thử và Đánh giá (ảnh thực tế phần cứng, ảnh ứng dụng, kết quả đo kiểm, hạn chế và hướng phát triển).', phase: 4, pic: 'Cả nhóm', review: 'Cả nhóm', reviewers: [], start: '2027-01-02', target: '2027-01-03', deadline: '2027-01-04', deps: ['2.6', '3.5'], critical: true },
+      { id: '4.5', file: 'task-4-5-report-references-pdf.md', title: 'TLTK & biên dịch PDF', desc: 'Hoàn thiện Tài liệu tham khảo, rà soát trình bày và biên dịch PDF nộp (bật trích dẫn, kiểm mục lục/hình/bảng và xuất PDF chính thức).', phase: 4, pic: 'Cả nhóm', review: 'Cả nhóm', reviewers: [], start: '2027-01-03', target: '2027-01-04', deadline: '2027-01-05', deps: ['4.1', '4.2', '4.3', '4.4'], critical: true },
+      { id: '4.6', file: 'task-4-6-update-progress.md', title: 'Cập nhật PROGRESS.md', desc: 'Cập nhật tiến độ tổng kết dự án (đồng bộ trạng thái hoàn thành trong docs/PROGRESS.md).', phase: 4, pic: 'Cả nhóm', review: 'Cả nhóm', reviewers: [], start: '2027-01-04', target: '2027-01-04', deadline: '2027-01-05', deps: ['3.5', '4.5'], critical: false },
+
+      { id: '5.1', file: 'task-5-1-live-demo-script.md', title: 'Kịch bản Live Demo', desc: 'Xây dựng kịch bản Live Demo Cuối kỳ (luồng trình diễn phủ đủ 5 Module, 9 tiêu chí đề tài và 2 vai trò Admin/Operator).', phase: 5, pic: 'Cả nhóm', review: 'Cả nhóm', reviewers: [], start: '2027-01-02', target: '2027-01-02', deadline: '2027-01-03', deps: ['2.4', '3.5'], critical: false },
+      { id: '5.2', file: 'task-5-2-demo-backup-video.md', title: 'Video dự phòng rủi ro', desc: 'Chuẩn bị phương án dự phòng rủi ro (quay sẵn video demo hoàn chỉnh và kiểm thử phương án chạy dự phòng khi mạng/phần cứng lỗi).', phase: 5, pic: 'Cả nhóm', review: 'Cả nhóm', reviewers: [], start: '2027-01-02', target: '2027-01-03', deadline: '2027-01-04', deps: ['2.6', '3.5', '5.1'], critical: true },
+      { id: '5.3', file: 'task-5-3-final-slides.md', title: 'Slide báo cáo Cuối kỳ', desc: 'Thiết kế Slide báo cáo Cuối kỳ (bám mục tiêu đề tài, kiến trúc, trọng tâm HTTT và kết quả thực nghiệm).', phase: 5, pic: 'Cả nhóm', review: 'Cả nhóm', reviewers: [], start: '2027-01-03', target: '2027-01-04', deadline: '2027-01-05', deps: ['4.4', '5.1'], critical: true },
+      { id: '5.4', file: 'task-5-4-qa-preparation.md', title: 'Bộ câu hỏi Q&A', desc: 'Chuẩn bị bộ câu hỏi phản biện Q&A và phân vai trả lời (phân công theo phần cứng, phần mềm/HTTT và phân tích/báo cáo).', phase: 5, pic: 'Cả nhóm', review: 'Cả nhóm', reviewers: [], start: '2027-01-03', target: '2027-01-04', deadline: '2027-01-05', deps: ['4.4', '5.3'], critical: false },
+      { id: '5.5', file: 'task-5-5-full-rehearsal.md', title: 'Tổng duyệt bấm giờ', desc: 'Tổng duyệt và diễn tập bấm giờ toàn nhóm (chạy thử trọn vẹn thuyết trình, Live Demo và Q&A trước buổi bảo vệ).', phase: 5, pic: 'Cả nhóm', review: 'Cả nhóm', reviewers: [], start: '2027-01-04', target: '2027-01-04', deadline: '2027-01-05', deps: ['4.5', '5.2', '5.3', '5.4'], critical: true }
+    ];
+
+    const TASK_MAP = Object.fromEntries(TASKS.map(t => [t.id, t]));
+    const DOWNSTREAM = Object.fromEntries(TASKS.map(t => [t.id, []]));
+    TASKS.forEach(t => t.deps.forEach(d => { if (DOWNSTREAM[d]) DOWNSTREAM[d].push(t.id); }));
+
+    const state = {
+      mode: 'schedule',        // 'schedule' | 'roadmap'
+      schedTab: 'gantt-person', // 'gantt-person' | 'gantt-phase' | 'dag' | 'workload'
+      roadTab: 'board',         // 'board' | 'tree'
+      phaseFilter: null,
+      pic: 'ALL',
+      showReview: false,
+      showBuffer: true,
+      onlyCritical: false,
+      query: '',
+      selectedId: null,
+      done: new Set()
+    };
+
+    try {
+      const saved = JSON.parse(localStorage.getItem('sf_roadmap_done_v1') || '[]');
+      if (Array.isArray(saved)) saved.forEach(id => { if (TASK_MAP[id]) state.done.add(id); });
+    } catch (_) {}
+
+    function saveDone() {
+      try { localStorage.setItem('sf_roadmap_done_v1', JSON.stringify([...state.done])); } catch (_) {}
+    }
+
+    function shortDate(k) {
+      return `${k.slice(8, 10)}/${k.slice(5, 7)}`;
+    }
+
+    function getAncestors(id) {
+      const seen = new Set();
+      const stack = [...(TASK_MAP[id]?.deps || [])];
+      while (stack.length) {
+        const cur = stack.pop();
+        if (seen.has(cur)) continue;
+        seen.add(cur);
+        (TASK_MAP[cur]?.deps || []).forEach(p => stack.push(p));
+      }
+      return seen;
+    }
+
+    function getDescendants(id) {
+      const seen = new Set();
+      const stack = [...(DOWNSTREAM[id] || [])];
+      while (stack.length) {
+        const cur = stack.pop();
+        if (seen.has(cur)) continue;
+        seen.add(cur);
+        (DOWNSTREAM[cur] || []).forEach(c => stack.push(c));
+      }
+      return seen;
+    }
+
+    function computeLayers() {
+      const depth = {};
+      function getDepth(id) {
+        if (depth[id] !== undefined) return depth[id];
+        const deps = TASK_MAP[id].deps;
+        depth[id] = deps.length === 0 ? 0 : 1 + Math.max(...deps.map(getDepth));
+        return depth[id];
+      }
+      TASKS.forEach(t => getDepth(t.id));
+      const maxL = Math.max(...Object.values(depth));
+      const layers = Array.from({ length: maxL + 1 }, () => []);
+      TASKS.forEach(t => layers[depth[t.id]].push(t));
+      layers.forEach(arr => arr.sort((a, b) => a.phase - b.phase || a.id.localeCompare(b.id, undefined, { numeric: true })));
+      return { layers, depth };
+    }
+
+    function matchesScheduleFilter(t) {
+      if (state.pic !== 'ALL' && t.pic !== state.pic) return false;
+      if (state.onlyCritical && !t.critical) return false;
+      return true;
+    }
+
+    function matchesRoadmapFilter(t) {
+      if (state.phaseFilter !== null && t.phase !== state.phaseFilter) return false;
+      if (state.pic !== 'ALL' && t.pic !== state.pic) return false;
+      if (state.onlyCritical && !t.critical) return false;
+      if (state.query) {
+        const q = state.query.toLowerCase();
+        if (!t.id.toLowerCase().includes(q) && !t.desc.toLowerCase().includes(q) && !t.title.toLowerCase().includes(q) && !t.pic.toLowerCase().includes(q)) return false;
+      }
+      return true;
+    }
+
+    function getSelectionSets() {
+      if (!state.selectedId || !TASK_MAP[state.selectedId]) return null;
+      return { sel: state.selectedId, up: getAncestors(state.selectedId), down: getDescendants(state.selectedId) };
+    }
+
+    function renderChrome() {
+      const isSched = state.mode === 'schedule';
+      document.getElementById('main-heading').textContent = isSched
+        ? 'Pipeline DAG & Calendar Gantt — Smart Farm'
+        : 'Overview Roadmap — Smart Farm';
+      document.getElementById('toggle-mode-btn').textContent = isSched
+        ? 'Overview Roadmap →'
+        : '← Quay lại Gantt & Pipeline';
+
+      document.getElementById('schedule-controls').classList.toggle('hidden', !isSched);
+      document.getElementById('roadmap-controls').classList.toggle('hidden', isSched);
+      document.getElementById('mode-schedule').classList.toggle('hidden', !isSched);
+      document.getElementById('mode-roadmap').classList.toggle('hidden', isSched);
+
+      // Sync shared filters across both modes
+      document.getElementById('pic-filter').value = state.pic;
+      document.getElementById('pic-filter-road').value = state.pic;
+      document.getElementById('toggle-critical').checked = state.onlyCritical;
+      document.getElementById('toggle-critical-road').checked = state.onlyCritical;
+
+      // Schedule tabs
+      document.querySelectorAll('.sched-tab-btn').forEach(btn => {
+        const active = btn.dataset.schedTab === state.schedTab;
+        btn.className = 'sched-tab-btn px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ' +
+          (active ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--content)] text-[var(--foreground)] border-[var(--border)] hover:opacity-80');
+      });
+      document.getElementById('view-gantt-person').classList.toggle('hidden', state.schedTab !== 'gantt-person');
+      document.getElementById('view-gantt-phase').classList.toggle('hidden', state.schedTab !== 'gantt-phase');
+      document.getElementById('view-dag').classList.toggle('hidden', state.schedTab !== 'dag');
+      document.getElementById('view-workload').classList.toggle('hidden', state.schedTab !== 'workload');
+      document.getElementById('review-toggle-wrap').classList.toggle('hidden', state.schedTab !== 'gantt-person');
+
+      // Roadmap tabs
+      document.querySelectorAll('.road-tab-btn').forEach(btn => {
+        const active = btn.dataset.roadTab === state.roadTab;
+        btn.className = 'road-tab-btn px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ' +
+          (active ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--content)] text-[var(--foreground)] border-[var(--border)] hover:opacity-80');
+      });
+      document.getElementById('view-board').classList.toggle('hidden', state.roadTab !== 'board');
+      document.getElementById('view-tree').classList.toggle('hidden', state.roadTab !== 'tree');
+
+      const hasFilter = state.phaseFilter !== null || state.pic !== 'ALL' || state.onlyCritical || Boolean(state.query);
+      document.getElementById('reset-filters').classList.toggle('hidden', !hasFilter);
+    }
+
+    function renderKPIs() {
+      const doneCount = state.done.size;
+      const critCount = TASKS.filter(t => t.critical).length;
+      const pct = Math.round((doneCount / TASKS.length) * 100);
+      let peakLabel = '', peakVal = 0;
+      ['N', 'P', 'Q', 'H'].forEach(p => {
+        DAYS.forEach(d => {
+          const idx = DAY_IDX[d.key];
+          const c = TASKS.filter(t => t.pic === p && DAY_IDX[t.start] <= idx && idx <= DAY_IDX[t.target]).length;
+          if (c > peakVal) { peakVal = c; peakLabel = `${p} (${d.label})`; }
+        });
+      });
+
+      const items = [
+        { k: 'Tổng phiếu', v: `${TASKS.length} việc` },
+        { k: 'Đường găng', v: `${critCount} việc`, color: 'var(--error)' },
+        { k: 'Tiến độ', v: `${doneCount}/${TASKS.length} (${pct}%)`, color: doneCount === TASKS.length ? 'var(--success)' : 'var(--foreground)' },
+        { k: 'Đỉnh tải cá nhân', v: `${peakLabel}: ${peakVal} việc/ngày`, color: peakVal >= 3 ? 'var(--warning)' : 'var(--success)' }
+      ];
+      document.getElementById('kpi-strip').innerHTML = items.map(it => `
+        <div class="px-2.5 py-1.5 rounded-lg bg-[var(--content)] border border-[var(--border)] flex items-center gap-2">
+          <span class="text-[var(--muted-foreground)]">${it.k}</span>
+          <span class="font-semibold font-mono tabular-nums" style="color:${it.color || 'var(--foreground)'}">${it.v}</span>
+        </div>
+      `).join('');
+    }
+
+    // ---------- SCHEDULE MODE RENDERERS ----------
+    function buildDayHeaderHTML() {
+      const totalCols = DAYS.length;
+      const dayCells = DAYS.map((d, i) => `
+        <div class="text-center py-1.5 border-l border-[var(--card-border)] ${i === totalCols - 1 ? 'font-semibold' : ''}"
+             style="${i === totalCols - 1 ? 'background: color-mix(in srgb, var(--error) 10%, transparent); color: var(--error);' : i === 4 ? 'background: color-mix(in srgb, var(--warning) 8%, transparent);' : ''}">
+          <div class="text-xs leading-tight">${d.dow}</div>
+          <div class="text-xs font-mono tabular-nums leading-tight">${d.label}</div>
+          ${d.note ? `<div class="text-xs leading-tight font-medium" style="color:${i === totalCols - 1 ? 'var(--error)' : 'var(--warning)'}">${d.note}</div>` : `<div class="text-xs leading-tight opacity-0">-</div>`}
+        </div>
+      `).join('');
+
+      return `
+        <div class="grid border-b border-[var(--border)] sticky top-0 bg-[var(--card)] z-10" style="grid-template-columns: 310px 1fr;">
+          <div class="py-2 pr-3 flex items-center text-xs font-semibold text-[var(--muted-foreground)]">Mã · Đầu việc · Vai trò</div>
+          <div class="grid" style="grid-template-columns: repeat(${totalCols}, minmax(0, 1fr));">${dayCells}</div>
+        </div>
+      `;
+    }
+
+    function buildGanttRowHTML(t, sel, isReviewRow = false) {
+      const totalCols = DAYS.length;
+      const sIdx = DAY_IDX[t.start], eIdx = DAY_IDX[t.target], dIdx = DAY_IDX[t.deadline];
+      const leftPct = (sIdx / totalCols) * 100;
+      const workWidthPct = ((eIdx - sIdx + 1) / totalCols) * 100;
+      const hasBuf = state.showBuffer && dIdx > eIdx && !isReviewRow;
+      const bufLeftPct = ((eIdx + 1) / totalCols) * 100;
+      const bufWidthPct = ((dIdx - eIdx) / totalCols) * 100;
+      const done = state.done.has(t.id);
+
+      let roleBadge = '', rowOpacity = done && !sel ? 'opacity-65' : 'opacity-100';
+      if (sel) {
+        if (t.id === sel.sel) roleBadge = `<span class="px-1.5 py-0.5 rounded text-xs font-medium bg-[var(--primary)] text-[var(--primary-foreground)]">Đang chọn</span>`;
+        else if (sel.up.has(t.id)) roleBadge = `<span class="px-1.5 py-0.5 rounded text-xs font-medium border" style="border-color:var(--warning); color:var(--warning);">Chờ</span>`;
+        else if (sel.down.has(t.id)) roleBadge = `<span class="px-1.5 py-0.5 rounded text-xs font-medium border" style="border-color:var(--success); color:var(--success);">Mở khóa</span>`;
+        else rowOpacity = 'opacity-30';
+      }
+
+      const colBg = DAYS.map((_, i) => `<div class="border-l border-[var(--card-border)] h-full" style="${i === totalCols - 1 ? 'background: color-mix(in srgb, var(--error) 6%, transparent);' : ''}"></div>`).join('');
+      const dateLabel = shortDate(t.start) === shortDate(t.target) ? shortDate(t.start) : `${shortDate(t.start)}→${shortDate(t.target)}`;
+
+      const barHTML = isReviewRow
+        ? `<div class="absolute top-2 bottom-2 rounded-md flex items-center px-2 text-xs font-mono font-medium overflow-hidden whitespace-nowrap border border-dashed"
+                style="left:${leftPct}%; width:${workWidthPct}%; border-color:${PIC_COLOR[t.pic]}; background: color-mix(in srgb, ${PIC_COLOR[t.pic]} 12%, transparent); color:var(--foreground);">${dateLabel}</div>`
+        : `${hasBuf ? `<div class="absolute top-2 bottom-2 rounded-r-md border border-l-0 border-[var(--border)] buffer-hatch pointer-events-none" style="left:${bufLeftPct}%; width:${bufWidthPct}%;"></div>` : ''}
+           <div class="absolute top-1.5 bottom-1.5 ${hasBuf ? 'rounded-l-md' : 'rounded-md'} flex items-center px-2 text-xs font-mono font-medium overflow-hidden whitespace-nowrap"
+                style="left:${leftPct}%; width:${workWidthPct}%; background:${done ? 'var(--success)' : PIC_COLOR[t.pic]}; color:var(--background); ${t.critical && !done ? 'outline: 2px solid var(--error); outline-offset: -1px;' : ''}">${done ? '✓ ' : ''}${dateLabel}</div>`;
+
+      const subLine = isReviewRow
+        ? `<span class="px-1 rounded border border-dashed border-[var(--muted-foreground)] text-xs">Duyệt/Follow</span><span>·</span><span>PIC: ${t.pic}</span>`
+        : `<span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full inline-block" style="background:${PIC_COLOR[t.pic]};"></span>${t.pic}</span><span>·</span><span>Duyệt: ${t.review}</span>`;
+
+      return `
+        <div data-task="${t.id}" class="gantt-row grid items-center border-b border-[var(--card-border)] hover:bg-[var(--content)] cursor-pointer ${rowOpacity}"
+             style="grid-template-columns: 310px 1fr; ${sel && t.id === sel.sel ? 'background: color-mix(in srgb, var(--primary) 10%, transparent);' : ''}">
+          <div class="py-2 pr-2 min-w-0 ${isReviewRow ? 'pl-3' : ''}">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-mono font-semibold text-xs ${done ? 'text-[var(--success)]' : (t.critical && !isReviewRow ? 'text-[var(--error)]' : 'text-[var(--foreground)]')}">${done ? '✓ ' : ''}${t.id}${t.critical ? ' ★' : ''}</span>
+              <span class="text-xs ${done ? 'line-through text-[var(--muted-foreground)]' : (isReviewRow ? 'text-[var(--muted-foreground)]' : 'text-[var(--foreground)]')} truncate max-w-[175px]" title="${t.title}">${t.title}</span>
+              ${roleBadge}
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)] mt-0.5 flex items-center gap-1.5">${subLine}</div>
+          </div>
+          <div class="relative h-10 grid" style="grid-template-columns: repeat(${totalCols}, minmax(0, 1fr));">${colBg}${barHTML}</div>
+        </div>
+      `;
+    }
+
+    function renderGanttByPerson() {
+      const container = document.getElementById('view-gantt-person');
+      const sel = getSelectionSets();
+      const totalCols = DAYS.length;
+      const people = state.pic === 'ALL' ? PIC_ORDER : [state.pic];
+      let html = `<div class="min-w-[820px]">${buildDayHeaderHTML()}`;
+      let renderedCount = 0;
+
+      people.forEach(person => {
+        const ownTasks = TASKS.filter(t => t.pic === person && (!state.onlyCritical || t.critical))
+          .sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id, undefined, { numeric: true }));
+        const reviewTasks = state.showReview
+          ? TASKS.filter(t => t.reviewers.includes(person) && t.pic !== person && (!state.onlyCritical || t.critical))
+              .sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id, undefined, { numeric: true }))
+          : [];
+        const totalReviewCount = TASKS.filter(t => t.reviewers.includes(person) && t.pic !== person).length;
+        const totalOwnCount = TASKS.filter(t => t.pic === person).length;
+        if (!ownTasks.length && !reviewTasks.length) return;
+        renderedCount++;
+
+        const dayLoadCells = DAYS.map((d, idx) => {
+          const cnt = ownTasks.filter(t => DAY_IDX[t.start] <= idx && idx <= DAY_IDX[t.target]).length;
+          const warn = person !== 'Cả nhóm' && cnt >= 3;
+          const style = warn
+            ? 'background: color-mix(in srgb, var(--warning) 20%, transparent); color: var(--warning); font-weight: 700;'
+            : cnt > 0 ? 'color: var(--foreground); font-weight: 600;' : 'color: var(--muted-foreground); opacity: 0.35;';
+          return `<div class="text-center py-1.5 border-l border-[var(--card-border)] font-mono text-xs tabular-nums" style="${style}">${cnt > 0 ? cnt : '—'}</div>`;
+        }).join('');
+
+        html += `
+          <div class="grid items-center mt-2 rounded-t-md bg-[var(--content)] border border-[var(--border)]" style="grid-template-columns: 310px 1fr;">
+            <div class="px-2.5 py-1.5 flex items-center justify-between gap-2 text-xs">
+              <span class="font-semibold inline-flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:${PIC_COLOR[person]};"></span>${person}</span>
+              <span class="text-[var(--muted-foreground)] font-mono tabular-nums">${totalOwnCount} PIC${totalReviewCount ? ` · ${totalReviewCount} Duyệt/Follow` : ''}</span>
+            </div>
+            <div class="grid" style="grid-template-columns: repeat(${totalCols}, minmax(0, 1fr));">${dayLoadCells}</div>
+          </div>
+          <div class="border-x border-[var(--card-border)]">
+            ${ownTasks.map(t => buildGanttRowHTML(t, sel, false)).join('')}
+            ${reviewTasks.map(t => buildGanttRowHTML(t, sel, true)).join('')}
+          </div>
+        `;
+      });
+
+      if (!renderedCount) html += `<div class="py-10 text-center text-xs text-[var(--muted-foreground)]">Không có phiếu nào khớp bộ lọc.</div>`;
+      html += `<p class="text-xs text-[var(--muted-foreground)] mt-3">Số trên thanh tên là số việc <strong>PIC</strong> chạy cùng ngày (cảnh báo vàng khi cá nhân &ge; 3 việc/ngày). Bật <strong>Hiện việc Duyệt/Follow</strong> để xem thêm tải review.</p></div>`;
+      container.innerHTML = html;
+      container.querySelectorAll('[data-task]').forEach(el => el.addEventListener('click', () => selectTask(el.dataset.task)));
+    }
+
+    function renderGanttByPhase() {
+      const container = document.getElementById('view-gantt-phase');
+      const tasks = TASKS.filter(matchesScheduleFilter);
+      const sel = getSelectionSets();
+      if (!tasks.length) {
+        container.innerHTML = `<div class="py-10 text-center text-xs text-[var(--muted-foreground)]">Không có phiếu nào khớp bộ lọc.</div>`;
+        return;
+      }
+      let html = `<div class="min-w-[820px]">${buildDayHeaderHTML()}`;
+      PHASES.forEach(p => {
+        const list = tasks.filter(t => t.phase === p.id);
+        if (!list.length) return;
+        html += `<div class="px-2.5 py-1.5 mt-2 rounded-t-md bg-[var(--content)] border border-[var(--border)] text-xs font-semibold">Nhóm ${p.id} — ${p.short} (${list.length})</div><div class="border-x border-[var(--card-border)]">${list.map(t => buildGanttRowHTML(t, sel, false)).join('')}</div>`;
+      });
+      html += `</div>`;
+      container.innerHTML = html;
+      container.querySelectorAll('[data-task]').forEach(el => el.addEventListener('click', () => selectTask(el.dataset.task)));
+    }
+
+    function renderDAG() {
+      const container = document.getElementById('view-dag');
+      const { layers } = computeLayers();
+      const sel = getSelectionSets();
+      const filteredSet = new Set(TASKS.filter(matchesScheduleFilter).map(t => t.id));
+      const nodeW = 166, nodeH = 54, colGap = 54, rowGap = 14, padX = 16, padY = 40;
+      const maxRows = Math.max(...layers.map(l => l.length));
+      const width = padX * 2 + layers.length * nodeW + (layers.length - 1) * colGap;
+      const height = padY + 18 + maxRows * nodeH + (maxRows - 1) * rowGap;
+
+      const pos = {};
+      layers.forEach((col, cIdx) => {
+        const colH = col.length * nodeH + (col.length - 1) * rowGap;
+        const startY = padY + ((maxRows * nodeH + (maxRows - 1) * rowGap) - colH) / 2;
+        col.forEach((t, rIdx) => { pos[t.id] = { x: padX + cIdx * (nodeW + colGap), y: startY + rIdx * (nodeH + rowGap) }; });
+      });
+
+      let svg = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" class="block">
+        <defs>
+          <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--muted-foreground)" /></marker>
+          <marker id="arrow-crit" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--error)" /></marker>
+          <marker id="arrow-active" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--primary)" /></marker>
+        </defs>`;
+
+      layers.forEach((_, cIdx) => {
+        const x = padX + cIdx * (nodeW + colGap) + nodeW / 2;
+        svg += `<text x="${x}" y="22" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-weight="600">Tầng ${cIdx}</text>`;
+      });
+
+      TASKS.forEach(t => {
+        t.deps.forEach(dId => {
+          const a = pos[dId], b = pos[t.id];
+          if (!a || !b) return;
+          const x1 = a.x + nodeW, y1 = a.y + nodeH / 2, x2 = b.x, y2 = b.y + nodeH / 2, dx = Math.max(24, (x2 - x1) * 0.5);
+          const isCrit = TASK_MAP[dId].critical && t.critical;
+          let stroke = isCrit ? 'var(--error)' : 'var(--muted-foreground)', marker = isCrit ? 'url(#arrow-crit)' : 'url(#arrow-muted)', opacity = (filteredSet.has(dId) && filteredSet.has(t.id)) ? (isCrit ? 0.9 : 0.45) : 0.08, sw = isCrit ? 2.2 : 1.3;
+          if (sel) {
+            const onUp = (sel.up.has(dId) || dId === sel.sel) && (sel.up.has(t.id) || t.id === sel.sel) && (t.id === sel.sel || sel.up.has(t.id));
+            const onDown = (sel.down.has(t.id) || t.id === sel.sel) && (sel.down.has(dId) || dId === sel.sel) && (dId === sel.sel || sel.down.has(dId));
+            if (onUp || onDown) { stroke = 'var(--primary)'; marker = 'url(#arrow-active)'; opacity = 1; sw = 2.4; }
+            else opacity = 0.08;
+          }
+          svg += `<path class="svg-edge" d="M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}" fill="none" stroke="${stroke}" stroke-width="${sw}" opacity="${opacity}" marker-end="${marker}" />`;
+        });
+      });
+
+      TASKS.forEach(t => {
+        const { x, y } = pos[t.id];
+        const done = state.done.has(t.id);
+        let opacity = filteredSet.has(t.id) ? 1 : 0.18;
+        let stroke = done ? 'var(--success)' : (t.critical ? 'var(--error)' : 'var(--border)');
+        let sw = (done || t.critical) ? 2 : 1;
+        if (sel) {
+          if (t.id === sel.sel) { stroke = 'var(--primary)'; sw = 2.5; opacity = 1; }
+          else if (sel.up.has(t.id)) { stroke = 'var(--warning)'; sw = 2; opacity = 1; }
+          else if (sel.down.has(t.id)) { stroke = 'var(--success)'; sw = 2; opacity = 1; }
+          else opacity = 0.2;
+        }
+        const label = t.title.length > 20 ? t.title.slice(0, 19) + '…' : t.title;
+        svg += `<g class="svg-node" data-node="${t.id}" opacity="${opacity}">
+          <rect x="${x}" y="${y}" width="${nodeW}" height="${nodeH}" rx="8" fill="var(--content)" stroke="${stroke}" stroke-width="${sw}" />
+          <rect x="${x}" y="${y}" width="6" height="${nodeH}" rx="3" fill="${done ? 'var(--success)' : PIC_COLOR[t.pic]}" />
+          <text x="${x + 14}" y="${y + 19}" fill="${done ? 'var(--success)' : (t.critical ? 'var(--error)' : 'var(--foreground)')}" font-size="12" font-weight="700">${done ? '✓ ' : ''}${t.id}${t.critical ? ' ★' : ''}</text>
+          <text x="${x + nodeW - 8}" y="${y + 19}" text-anchor="end" fill="var(--muted-foreground)" font-size="12">${t.pic}</text>
+          <text x="${x + 14}" y="${y + 39}" fill="var(--foreground)" font-size="12">${label}</text>
+        </g>`;
+      });
+
+      svg += `</svg>`;
+      container.innerHTML = svg;
+      container.querySelectorAll('[data-node]').forEach(el => el.addEventListener('click', () => selectTask(el.dataset.node)));
+    }
+
+    function renderWorkload() {
+      const container = document.getElementById('view-workload');
+      const filteredSet = new Set(TASKS.filter(matchesScheduleFilter).map(t => t.id));
+      let html = `<div class="min-w-[760px]"><table class="w-full border-collapse text-xs"><thead><tr class="border-b border-[var(--border)]">
+        <th class="text-left py-2 pr-3 font-semibold text-[var(--muted-foreground)] w-28">PIC</th>
+        ${DAYS.map((d, i) => `<th class="text-center py-2 px-1.5 border-l border-[var(--card-border)] font-semibold" style="${i === DAYS.length - 1 ? 'color:var(--error);' : ''}"><div>${d.dow}</div><div class="font-mono tabular-nums">${d.label}</div></th>`).join('')}
+        <th class="text-center py-2 pl-2 border-l border-[var(--border)] font-semibold text-[var(--muted-foreground)]">Tổng phiếu</th>
+      </tr></thead><tbody>`;
+
+      PIC_ORDER.forEach(pic => {
+        const picTotal = TASKS.filter(t => t.pic === pic).length;
+        html += `<tr class="border-b border-[var(--card-border)]"><td class="py-2.5 pr-3 font-semibold"><span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:${PIC_COLOR[pic]};"></span>${pic}</span></td>`;
+        DAYS.forEach((_, idx) => {
+          const active = TASKS.filter(t => t.pic === pic && DAY_IDX[t.start] <= idx && idx <= DAY_IDX[t.target]);
+          const count = active.length;
+          let bg = 'transparent';
+          if (pic !== 'Cả nhóm') {
+            if (count >= 3) bg = 'color-mix(in srgb, var(--warning) 22%, transparent)';
+            else if (count === 2) bg = 'color-mix(in srgb, var(--chart-1) 14%, transparent)';
+            else if (count === 1) bg = 'color-mix(in srgb, var(--success) 10%, transparent)';
+          } else if (count >= 3) bg = 'color-mix(in srgb, var(--chart-5) 18%, transparent)';
+          else if (count > 0) bg = 'color-mix(in srgb, var(--chart-5) 10%, transparent)';
+
+          const chips = active.map(t => {
+            const done = state.done.has(t.id);
+            const dim = filteredSet.has(t.id) ? '' : 'opacity-25';
+            const selRing = state.selectedId === t.id ? 'outline:2px solid var(--primary);' : '';
+            return `<button type="button" data-chip="${t.id}" class="px-1.5 py-0.5 rounded font-mono text-xs border border-[var(--border)] bg-[var(--content)] hover:opacity-80 ${dim}" style="${selRing} color:${done ? 'var(--success)' : (t.critical ? 'var(--error)' : 'var(--foreground)')}; font-weight:${t.critical || done ? '700' : '400'};">${done ? '✓' : ''}${t.id}</button>`;
+          }).join('');
+          html += `<td class="align-top p-1.5 border-l border-[var(--card-border)]" style="background:${bg};">${count ? `<div class="flex flex-wrap gap-1 justify-center">${chips}</div>` : `<div class="text-center text-[var(--muted-foreground)] opacity-40">—</div>`}</td>`;
+        });
+        html += `<td class="text-center py-2.5 pl-2 border-l border-[var(--border)] font-mono font-semibold tabular-nums">${picTotal}</td></tr>`;
+      });
+
+      html += `</tbody></table><p class="text-xs text-[var(--muted-foreground)] mt-3">Ô màu vàng: cá nhân có <span class="font-medium text-[var(--warning)]">&ge; 3 việc chạy đồng thời</span> (<strong>N ngày 30–31/12</strong>, <strong>P ngày 30/12</strong>).</p></div>`;
+      container.innerHTML = html;
+      container.querySelectorAll('[data-chip]').forEach(el => el.addEventListener('click', () => selectTask(el.dataset.chip)));
+    }
+
+    // ---------- ROADMAP MODE RENDERERS ----------
+    function renderFlowStrip() {
+      const makeBox = p => {
+        const list = TASKS.filter(t => t.phase === p.id);
+        const done = list.filter(t => state.done.has(t.id)).length;
+        const active = state.phaseFilter === p.id;
+        return `<button type="button" data-phase="${p.id}" class="stage-pill text-left rounded-lg border px-2.5 py-2 flex-1 min-w-0 cursor-pointer"
+                  style="background:${active ? `color-mix(in srgb, ${p.color} 18%, var(--content))` : 'var(--content)'}; border-color:${active ? p.color : 'var(--border)'}; border-top: 3px solid ${p.color};">
+          <div class="flex items-center justify-between gap-1 text-xs"><span class="font-semibold text-[var(--foreground)] truncate">${p.id}. ${p.short}</span><span class="font-mono text-[var(--muted-foreground)]">${done}/${list.length}</span></div>
+          <div class="text-xs font-mono text-[var(--muted-foreground)] mt-0.5">${p.window}</div>
+        </button>`;
+      };
+      const arrow = `<div class="flex items-center text-[var(--muted-foreground)] font-bold text-sm px-0.5">→</div>`;
+      const el = document.getElementById('flow-strip');
+      el.innerHTML = `
+        <div class="flex-1 flex flex-col gap-1.5 p-2 rounded-lg border border-dashed border-[var(--card-border)]">
+          <div class="text-xs text-[var(--muted-foreground)] font-medium">3 luồng song song (28/12 → 03/01)</div>
+          <div class="flex gap-2">${makeBox(PHASES[0])}${makeBox(PHASES[1])}${makeBox(PHASES[2])}</div>
+        </div>
+        ${arrow}
+        <div class="w-44 flex flex-col gap-1.5 p-2 rounded-lg border border-dashed border-[var(--card-border)]"><div class="text-xs text-[var(--muted-foreground)] font-medium">Tổng hợp</div>${makeBox(PHASES[3])}</div>
+        ${arrow}
+        <div class="w-44 flex flex-col gap-1.5 p-2 rounded-lg border border-dashed border-[var(--card-border)]"><div class="text-xs text-[var(--muted-foreground)] font-medium">Bảo vệ</div>${makeBox(PHASES[4])}</div>
+        ${arrow}
+        <div class="w-24 flex flex-col items-center justify-center rounded-lg border-2 px-2 py-2 text-center" style="border-color:var(--error); background:color-mix(in srgb, var(--error) 10%, transparent);"><div class="text-xs font-bold" style="color:var(--error);">CHỐT</div><div class="text-xs font-mono font-semibold text-[var(--foreground)]">05/01</div></div>
+      `;
+      el.querySelectorAll('[data-phase]').forEach(btn => btn.addEventListener('click', () => {
+        const pid = Number(btn.dataset.phase);
+        state.phaseFilter = state.phaseFilter === pid ? null : pid;
+        renderAll();
+      }));
+    }
+
+    function renderRoadmapBoard() {
+      const container = document.getElementById('view-board');
+      let renderedPhases = 0, html = '';
+      PHASES.forEach(p => {
+        const allInPhase = TASKS.filter(t => t.phase === p.id);
+        const visible = allInPhase.filter(matchesRoadmapFilter);
+        if (!visible.length) return;
+        renderedPhases++;
+        const doneInPhase = allInPhase.filter(t => state.done.has(t.id)).length;
+        const pct = Math.round((doneInPhase / allInPhase.length) * 100);
+
+        const rows = visible.map(t => {
+          const checked = state.done.has(t.id);
+          const selected = state.selectedId === t.id;
+          const depsHtml = t.deps.length
+            ? `<span class="text-xs text-[var(--muted-foreground)]">Chờ:</span> ` + t.deps.map(d => `<span class="px-1.5 py-0.5 rounded font-mono text-xs bg-[var(--content)] border border-[var(--border)] text-[var(--foreground)]">${d}</span>`).join('')
+            : `<span class="px-1.5 py-0.5 rounded text-xs border" style="border-color:var(--success); color:var(--success);">Chạy ngay</span>`;
+          const range = shortDate(t.start) === shortDate(t.target) ? shortDate(t.start) : `${shortDate(t.start)}→${shortDate(t.target)}`;
+          return `
+            <div data-task="${t.id}" class="p-3 border-t border-[var(--card-border)] flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 hover:bg-[var(--content)] cursor-pointer transition-colors"
+                 style="${selected ? 'background: color-mix(in srgb, var(--primary) 10%, transparent);' : ''}">
+              <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                <input type="checkbox" data-check="${t.id}" ${checked ? 'checked' : ''} aria-label="Đánh dấu xong ${t.id}" class="mt-0.5 accent-[var(--success)] cursor-pointer" />
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-mono font-bold text-xs ${t.critical ? 'text-[var(--error)]' : 'text-[var(--foreground)]'}">${t.id}${t.critical ? ' ★' : ''}</span>
+                    <span class="text-xs sm:text-sm ${checked ? 'line-through text-[var(--muted-foreground)]' : 'text-[var(--foreground)]'}">${t.desc}</span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5 mt-1.5">${depsHtml}</div>
+                </div>
+              </div>
+              <div class="flex flex-wrap sm:flex-col items-center sm:items-end gap-1.5 shrink-0 pl-6 sm:pl-0 text-xs">
+                <div class="flex items-center gap-1.5">
+                  <span class="px-2 py-0.5 rounded font-medium inline-flex items-center gap-1" style="background:color-mix(in srgb, ${PIC_COLOR[t.pic]} 20%, transparent); border:1px solid ${PIC_COLOR[t.pic]};"><span class="w-1.5 h-1.5 rounded-full inline-block" style="background:${PIC_COLOR[t.pic]};"></span>${t.pic}</span>
+                  <span class="text-[var(--muted-foreground)]">Duyệt: ${t.review}</span>
+                </div>
+                <div class="font-mono tabular-nums text-[var(--muted-foreground)]">${range} · chốt <span class="text-[var(--foreground)]">${shortDate(t.deadline)}</span></div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        html += `
+          <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden" style="border-left: 4px solid ${p.color};">
+            <div class="p-3.5 sm:p-4 flex flex-col gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-[var(--foreground)]">Giai đoạn ${p.id}: ${p.short} <span class="font-normal font-mono text-xs text-[var(--muted-foreground)] ml-1">(${allInPhase.length} việc · ${p.window})</span></h2>
+                <span class="text-xs font-mono tabular-nums text-[var(--muted-foreground)]">${doneInPhase}/${allInPhase.length} (${pct}%)</span>
+              </div>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${p.goal}</p>
+              <div class="w-full h-1.5 rounded-full bg-[var(--content)] overflow-hidden"><div class="h-full rounded-full transition-all" style="width:${pct}%; background:${p.color};"></div></div>
+            </div>
+            <div>${rows}</div>
+          </section>
+        `;
+      });
+
+      if (!renderedPhases) html = `<div class="bg-[var(--card)] border border-[var(--border)] rounded-xl py-12 text-center text-xs text-[var(--muted-foreground)]">Không có đầu việc nào khớp bộ lọc.</div>`;
+      container.innerHTML = html;
+
+      container.querySelectorAll('[data-check]').forEach(cb => cb.addEventListener('click', e => {
+        e.stopPropagation();
+        toggleDone(cb.dataset.check);
+      }));
+      container.querySelectorAll('[data-task]').forEach(row => row.addEventListener('click', () => selectTask(row.dataset.task)));
+    }
+
+    function renderRoadmapTree() {
+      const container = document.getElementById('view-tree');
+      const rootW = 190, rootH = 72, phaseW = 200, phaseH = 54, leafW = 266, leafH = 34, leafGap = 8, phaseGap = 20;
+      const xRoot = 16, xPhase = xRoot + rootW + 58, xLeaf = xPhase + phaseW + 58;
+      let curY = 20;
+      const phaseLayouts = [];
+      PHASES.forEach(p => {
+        const list = TASKS.filter(t => t.phase === p.id);
+        const blockH = list.length * leafH + (list.length - 1) * leafGap;
+        const leaves = list.map((t, idx) => ({ t, y: curY + idx * (leafH + leafGap) }));
+        phaseLayouts.push({ p, y: curY + (blockH - phaseH) / 2, leaves, count: list.length });
+        curY += blockH + phaseGap;
+      });
+      const totalH = curY + 8, totalW = xLeaf + leafW + 20, rootY = (totalH - rootH) / 2;
+
+      let svg = `<svg width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" class="block">`;
+      phaseLayouts.forEach(pl => {
+        const activePhase = state.phaseFilter === null || state.phaseFilter === pl.p.id;
+        svg += `<path class="tree-edge" d="M ${xRoot + rootW} ${rootY + rootH / 2} C ${xRoot + rootW + 28} ${rootY + rootH / 2}, ${xPhase - 28} ${pl.y + phaseH / 2}, ${xPhase} ${pl.y + phaseH / 2}" fill="none" stroke="${pl.p.color}" stroke-width="2" opacity="${activePhase ? 0.75 : 0.15}" />`;
+        pl.leaves.forEach(lf => {
+          const match = matchesRoadmapFilter(lf.t);
+          svg += `<path class="tree-edge" d="M ${xPhase + phaseW} ${pl.y + phaseH / 2} C ${xPhase + phaseW + 28} ${pl.y + phaseH / 2}, ${xLeaf - 28} ${lf.y + leafH / 2}, ${xLeaf} ${lf.y + leafH / 2}" fill="none" stroke="${lf.t.critical ? 'var(--error)' : pl.p.color}" stroke-width="${match ? 1.6 : 1}" opacity="${match ? 0.65 : 0.12}" />`;
+        });
+      });
+
+      svg += `<g><rect x="${xRoot}" y="${rootY}" width="${rootW}" height="${rootH}" rx="10" fill="var(--content)" stroke="var(--primary)" stroke-width="2" />
+        <text x="${xRoot + rootW / 2}" y="${rootY + 26}" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="700">Final Roadmap</text>
+        <text x="${xRoot + rootW / 2}" y="${rootY + 45}" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">5 giai đoạn · 29 việc</text>
+        <text x="${xRoot + rootW / 2}" y="${rootY + 61}" text-anchor="middle" fill="var(--error)" font-size="12" font-weight="600">28/12 → 05/01</text></g>`;
+
+      phaseLayouts.forEach(pl => {
+        const activePhase = state.phaseFilter === null || state.phaseFilter === pl.p.id;
+        svg += `<g class="tree-node" data-tree-phase="${pl.p.id}" opacity="${activePhase ? 1 : 0.25}">
+          <rect x="${xPhase}" y="${pl.y}" width="${phaseW}" height="${phaseH}" rx="8" fill="var(--content)" stroke="${pl.p.color}" stroke-width="2" />
+          <text x="${xPhase + 12}" y="${pl.y + 22}" fill="var(--foreground)" font-size="12" font-weight="700">${pl.p.id}. ${pl.p.short}</text>
+          <text x="${xPhase + 12}" y="${pl.y + 40}" fill="var(--muted-foreground)" font-size="12">${pl.count} việc · ${pl.p.window}</text></g>`;
+        pl.leaves.forEach(lf => {
+          const t = lf.t, match = matchesRoadmapFilter(t), sel = state.selectedId === t.id, done = state.done.has(t.id);
+          const lbl = t.title.length > 18 ? t.title.slice(0, 17) + '…' : t.title;
+          svg += `<g class="tree-node" data-tree-task="${t.id}" opacity="${match ? 1 : 0.18}">
+            <rect x="${xLeaf}" y="${lf.y}" width="${leafW}" height="${leafH}" rx="6" fill="var(--content)" stroke="${sel ? 'var(--primary)' : (done ? 'var(--success)' : (t.critical ? 'var(--error)' : 'var(--border)'))}" stroke-width="${sel || done || t.critical ? 2 : 1}" />
+            <rect x="${xLeaf}" y="${lf.y}" width="5" height="${leafH}" rx="2" fill="${done ? 'var(--success)' : PIC_COLOR[t.pic]}" />
+            <text x="${xLeaf + 12}" y="${lf.y + 21}" fill="${done ? 'var(--success)' : (t.critical ? 'var(--error)' : 'var(--foreground)')}" font-size="12" font-weight="700">${done ? '✓ ' : ''}${t.id}${t.critical ? '★' : ''}</text>
+            <text x="${xLeaf + 60}" y="${lf.y + 21}" fill="var(--foreground)" font-size="12">${lbl}</text>
+            <text x="${xLeaf + leafW - 8}" y="${lf.y + 21}" text-anchor="end" fill="var(--muted-foreground)" font-size="12">${t.pic === 'Cả nhóm' ? 'Nhóm' : t.pic}</text></g>`;
+        });
+      });
+
+      svg += `</svg>`;
+      container.innerHTML = svg;
+      container.querySelectorAll('[data-tree-phase]').forEach(el => el.addEventListener('click', () => {
+        const pid = Number(el.dataset.treePhase);
+        state.phaseFilter = state.phaseFilter === pid ? null : pid;
+        renderAll();
+      }));
+      container.querySelectorAll('[data-tree-task]').forEach(el => el.addEventListener('click', () => selectTask(el.dataset.treeTask)));
+    }
+
+    // ---------- SHARED INSPECTOR ----------
+    function renderInspector() {
+      const box = document.getElementById('inspector');
+      const t = state.selectedId ? TASK_MAP[state.selectedId] : null;
+      if (!t) {
+        box.innerHTML = `<div class="text-[var(--muted-foreground)]">Chọn bất kỳ đầu việc nào để xem mô tả đầy đủ, chuỗi phụ thuộc <span class="text-[var(--foreground)] font-medium">Chờ xong / Mở khóa</span> và đánh dấu tiến độ.</div>`;
+        return;
+      }
+      const done = state.done.has(t.id);
+      const ups = t.deps.map(id => `<button type="button" data-jump="${id}" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--content)] font-mono text-xs hover:opacity-80">${id} (${TASK_MAP[id].pic})</button>`).join('') || `<span class="text-[var(--muted-foreground)]">Không (chạy ngay được)</span>`;
+      const downs = DOWNSTREAM[t.id].map(id => `<button type="button" data-jump="${id}" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--content)] font-mono text-xs hover:opacity-80">${id} (${TASK_MAP[id].pic})</button>`).join('') || `<span class="text-[var(--muted-foreground)]">Mốc cuối</span>`;
+      const range = shortDate(t.start) === shortDate(t.target) ? shortDate(t.start) : `${shortDate(t.start)} → ${shortDate(t.target)}`;
+
+      box.innerHTML = `
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="space-y-1 min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-mono font-bold text-sm" style="color:${done ? 'var(--success)' : (t.critical ? 'var(--error)' : 'var(--foreground)')};">${done ? '✓ ' : ''}${t.id}${t.critical ? ' ★ Đường găng' : ''}</span>
+              <span class="text-sm font-semibold text-[var(--foreground)]">${t.desc}</span>
+            </div>
+            <div class="text-xs text-[var(--muted-foreground)] flex flex-wrap gap-x-4 gap-y-1">
+              <span>File: <a href="https://github.com/Mpvov/smart-farm/blob/main/docs/plans/${t.file}" target="_blank" rel="noopener" class="underline hover:opacity-80"><code class="text-[var(--code-foreground)]">docs/plans/${t.file}</code></a></span>
+              <span>PIC: <strong class="text-[var(--foreground)]">${t.pic}</strong></span>
+              <span>Duyệt/Follow: <strong class="text-[var(--foreground)]">${t.review}</strong></span>
+              <span>Lịch: <strong class="font-mono text-[var(--foreground)]">${range}</strong></span>
+              <span>Chốt cứng (+1d buffer): <strong class="font-mono text-[var(--foreground)]">${shortDate(t.deadline)}</strong></span>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button type="button" id="toggle-done-btn" class="px-2.5 py-1 rounded border text-xs font-medium hover:opacity-85 cursor-pointer"
+                    style="${done ? 'border-color:var(--success); color:var(--success); background:color-mix(in srgb, var(--success) 12%, transparent);' : 'border-color:var(--border); background:var(--content); color:var(--foreground);'}">
+              ${done ? '✓ Đã xong' : 'Đánh dấu xong'}
+            </button>
+            ${state.mode === 'roadmap'
+              ? `<button type="button" id="jump-gantt-btn" class="px-2.5 py-1 rounded bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-medium hover:opacity-90 cursor-pointer">Xem trên Gantt →</button>`
+              : ''}
+            <button type="button" id="clear-sel" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--content)] text-xs hover:opacity-80 cursor-pointer">Bỏ chọn</button>
+          </div>
+        </div>
+        <div class="grid sm:grid-cols-2 gap-3 mt-3 pt-3 border-t border-[var(--card-border)]">
+          <div><div class="text-xs font-medium text-[var(--warning)] mb-1">Chờ xong (${t.deps.length})</div><div class="flex flex-wrap gap-1.5">${ups}</div></div>
+          <div><div class="text-xs font-medium text-[var(--success)] mb-1">Mở khóa cho (${DOWNSTREAM[t.id].length})</div><div class="flex flex-wrap gap-1.5">${downs}</div></div>
+        </div>
+      `;
+
+      box.querySelectorAll('[data-jump]').forEach(btn => btn.addEventListener('click', () => selectTask(btn.dataset.jump, true)));
+      document.getElementById('toggle-done-btn').addEventListener('click', () => toggleDone(t.id));
+      const jg = document.getElementById('jump-gantt-btn');
+      if (jg) jg.addEventListener('click', () => { state.mode = 'schedule'; state.schedTab = 'gantt-person'; renderAll(); });
+      document.getElementById('clear-sel').addEventListener('click', () => { state.selectedId = null; renderAll(); });
+    }
+
+    function selectTask(id, forceSelect = false) {
+      state.selectedId = (!forceSelect && state.selectedId === id) ? null : id;
+      renderAll();
+    }
+
+    function toggleDone(id) {
+      if (state.done.has(id)) state.done.delete(id); else state.done.add(id);
+      saveDone();
+      renderAll();
+    }
+
+    function renderAll() {
+      renderChrome();
+      renderKPIs();
+      if (state.mode === 'schedule') {
+        renderGanttByPerson();
+        renderGanttByPhase();
+        renderDAG();
+        renderWorkload();
+      } else {
+        renderFlowStrip();
+        renderRoadmapBoard();
+        renderRoadmapTree();
+      }
+      renderInspector();
+    }
+
+    // Bind events
+    document.getElementById('toggle-mode-btn').addEventListener('click', () => {
+      state.mode = state.mode === 'schedule' ? 'roadmap' : 'schedule';
+      renderAll();
+    });
+    document.querySelectorAll('.sched-tab-btn').forEach(btn => btn.addEventListener('click', () => { state.schedTab = btn.dataset.schedTab; renderAll(); }));
+    document.querySelectorAll('.road-tab-btn').forEach(btn => btn.addEventListener('click', () => { state.roadTab = btn.dataset.roadTab; renderAll(); }));
+    document.getElementById('pic-filter').addEventListener('change', e => { state.pic = e.target.value; renderAll(); });
+    document.getElementById('pic-filter-road').addEventListener('change', e => { state.pic = e.target.value; renderAll(); });
+    document.getElementById('toggle-review').addEventListener('change', e => { state.showReview = e.target.checked; renderAll(); });
+    document.getElementById('toggle-buffer').addEventListener('change', e => { state.showBuffer = e.target.checked; renderAll(); });
+    document.getElementById('toggle-critical').addEventListener('change', e => { state.onlyCritical = e.target.checked; renderAll(); });
+    document.getElementById('toggle-critical-road').addEventListener('change', e => { state.onlyCritical = e.target.checked; renderAll(); });
+    document.getElementById('search-input').addEventListener('input', e => { state.query = e.target.value.trim(); renderAll(); });
+    document.getElementById('reset-filters').addEventListener('click', () => {
+      state.phaseFilter = null; state.pic = 'ALL'; state.onlyCritical = false; state.query = '';
+      document.getElementById('search-input').value = '';
+      renderAll();
+    });
+
+    const themeBtn = document.getElementById('theme-toggle-btn');
+    function syncThemeBtn() {
+      themeBtn.textContent = document.documentElement.classList.contains('dark') ? 'Sáng' : 'Tối';
+    }
+    themeBtn.addEventListener('click', () => {
+      const nextDark = !document.documentElement.classList.contains('dark');
+      document.documentElement.classList.toggle('dark', nextDark);
+      try { localStorage.setItem('sf_theme_v1', nextDark ? 'dark' : 'light'); } catch (_) {}
+      syncThemeBtn();
+    });
+    syncThemeBtn();
+
+    renderAll();
+  </script>
+</body>
+</html>
