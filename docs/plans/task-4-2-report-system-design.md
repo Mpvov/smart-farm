@@ -25,7 +25,7 @@
 
 - [ ] Trình bày kiến trúc tổng thể 4 tầng, lý do chọn công nghệ/Broker/PostgreSQL (dẫn lại từ `docs/decisions/`) và các luồng dữ liệu chính.
 - [ ] Đưa sơ đồ ERD chuẩn hóa và bảng mô tả thực thể/ràng buộc/index chính từ `1.1`.
-- [ ] Mô tả thiết kế giao thức giao tiếp (`UART`, `MQTT`, `REST API`, `Realtime`) và thiết kế giao diện Responsive Web (`SCR-01`..`SCR-10`).
+- [ ] Mô tả thiết kế giao thức giao tiếp (`UART`, `MQTT`, `REST API`, `Realtime`) và thiết kế giao diện Responsive Web (`SCR-01`..`SCR-10`), kèm bản vẽ wireframe/sketch giao diện sơ lược (bổ sung vào `frontend/mockups/` hoặc đưa hình phác thảo vào chương này để đáp ứng yêu cầu Tuần 43 trong `docs/sources/timeline.pdf`) và ảnh tiến hóa sang UI thật.
 
 ## Lưu ý
 

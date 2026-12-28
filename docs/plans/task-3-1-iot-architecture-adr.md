@@ -18,12 +18,13 @@
 
 ## Tài liệu tham khảo
 
-- `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/README.md`, `contracts/mqtt.md`, `contracts/uart.md`
-- Mã liên quan: `FR-GW-02`, `FR-GW-03`, `FR-BE-11`, `NFR-01`
+- `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/REQUIREMENTS.md`, `docs/USE_CASES.md`, `docs/README.md`, `contracts/mqtt.md`, `contracts/uart.md`
+- Mã liên quan: `UR-01`, `FR-GW-02`, `FR-GW-03`, `FR-BE-11`, `NFR-01`
 
 ## Cần làm
 
 - [ ] Họp ngắn cả nhóm kỹ thuật chốt 4 lựa chọn: Broker MQTT, mô hình kết nối Yolo:Bit ↔ Gateway ↔ Cloud, cách đăng ký thiết bị (`hardware_uid`), và giao thức realtime (`SSE` hay `WebSocket`).
+- [ ] Chốt chu kỳ lấy mẫu cảm biến khớp Broker đã chọn và đồng bộ `NFR-01` / `UR-01` (nếu chuyển HiveMQ/Mosquitto có thể đặt `2–5s`; nếu giữ Adafruit IO phải đặt `>= 10–15s` để tránh trần 30 điểm/phút và cập nhật rõ `UR-01` nếu vượt `10s`).
 - [ ] Ghi rõ lý do chọn, đánh đổi và hệ quả vào file ADR `docs/decisions/NNNN-ten-ngan.md`.
 - [ ] Cập nhật `docs/ARCHITECTURE.md` (xóa đánh dấu chờ chốt cho 4 mục đã xong) và chạy `scripts/check.ps1` xanh.
 

@@ -24,7 +24,7 @@
 ## Cần làm
 
 - [ ] Bổ sung nguồn trích dẫn chuẩn (giáo trình, tài liệu chính thức FastAPI/PostgreSQL/MQTT/Yolo:Bit/ECharts) vào `report/citations.bib` và bật `\cite{...}` đúng chỗ.
-- [ ] Biên dịch PDF, rà từng trang kiểm mục lục, danh mục hình/bảng, bảng tràn lề, hình mờ, lỗi đánh số và dấu `??`.
+- [ ] Biên dịch PDF, rà từng trang kiểm mục lục, danh mục hình/bảng, wireframe/UI Chương Thiết kế (`4.2`), bảng phân công đóng góp 4 thành viên (`L.O.4`), bảng tràn lề, hình mờ, lỗi đánh số và dấu `??`.
 - [ ] Chạy `scripts/check.ps1` xanh và chốt bản PDF chính thức sẵn sàng nộp.
 
 ## Lưu ý

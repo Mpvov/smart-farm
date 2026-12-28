@@ -23,7 +23,7 @@
 
 ## Cần làm
 
-- [ ] Cập nhật adapter MQTT trong `gateway/` khớp hoàn toàn với Broker và cấu trúc topic đã chốt ở `3.1` (cấu hình qua biến môi trường).
+- [ ] Cập nhật adapter MQTT trong `gateway/` khớp hoàn toàn với Broker và cấu trúc topic đã chốt ở `3.1` (cấu hình qua biến môi trường), đồng thời đồng bộ `TELEMETRY_INTERVAL_SEC` theo Broker/chu kỳ đã chốt ở `3.1` (không giữ mặc định `15s` nếu đã chuyển sang HiveMQ/Mosquitto).
 - [ ] Hoàn thiện hàng đợi ngoại tuyến (lưu bền `>= 1.000` mẫu khi mất mạng, tự gửi bù không mất dữ liệu khi khôi phục kết nối) và cơ chế tự ngắt an toàn tại biên.
 - [ ] Chuyển tiếp đầy đủ gói tin ACK từ Firmware lên Broker; viết test mô phỏng rớt mạng/timeout và pass `scripts/check.ps1`.
 
