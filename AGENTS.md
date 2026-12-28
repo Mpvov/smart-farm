@@ -56,6 +56,15 @@
 - Tự quyết: tên biến, cách tổ chức code bên trong module, nội dung test.
 - Phải kiểm tài liệu chính thức (web) trước khi dùng: API Adafruit IO, thư viện ngoài, phiên bản tool. Ghi link nguồn trong câu trả lời.
 
+## Làm việc theo phiếu (`docs/plans/`)
+
+Khi được giao một phiếu trong `docs/plans/`:
+1. **Trước khi làm:** đọc phiếu và `docs/plans/status.json`. Nếu mục ở dòng `Phụ thuộc` chưa nằm trong `done`, dừng lại báo rõ đang bị chặn bởi phiếu/PIC nào và hỏi trước khi làm.
+2. **Khi làm:** tạo nhánh từ `origin/main` đúng tên ở mục `Nơi làm`, giữ đúng phạm vi trong mục `Lưu ý`.
+3. **Trước khi mở PR:** thêm mã phiếu (vd `"1.2"`) và `updated_at` vào `docs/plans/status.json` trong cùng PR (để khi người duyệt bấm Squash and merge, trang tiến độ tự cập nhật) rồi chạy `scripts/check.ps1` ra `OK`.
+4. **Khi báo xong:** tự tìm ngược tên file phiếu hiện tại trong `docs/plans/` để xác định các phiếu phụ thuộc vào nó, rồi in sẵn mẫu tin nhắn 2 dòng để người làm copy gửi nhóm:
+   `Xong <mã> (<tên ngắn>) — PR #<số> (check.ps1 OK). Nhờ <Người duyệt/Follow> duyệt & merge. Sau merge mở khóa: <mã> (<PIC>), ...`
+
 ## Tài liệu
 
 Bản đồ tài liệu: `docs/README.md`. Mỗi loại thông tin chỉ ở một file trong bảng đó. Tra bảng trước khi ghi gì vào docs.
