@@ -12,7 +12,7 @@ Hệ thống cần triển khai phiên bản chạy thật với UI/UX hoàn thi
 
 1. **Backend (Tạm thời phục vụ prototype chạy thật):**
    - Framework: **Python FastAPI** (async non-blocking, OpenAPI tự động).
-   - CSDL: **SQLite** (nhẹ, zero-config, lưu file cục bộ, dễ seed dữ liệu mẫu) (thay bởi `docs/decisions/0003-postgresql.md`).
+   - CSDL: **PostgreSQL 16** (prototype ban đầu dùng SQLite; lý do đổi xem `docs/decisions/0003-postgresql.md`).
    - Realtime Streaming: **FastAPI Background Tasks + SSE (Server-Sent Events) / WebSocket** để sinh và phát dữ liệu cảm biến giả lập.
 
 2. **Frontend (Chạy thật, Responsive Web cho 10 màn hình `SCR-01` → `SCR-10`):**
