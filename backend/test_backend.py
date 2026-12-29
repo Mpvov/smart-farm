@@ -8,15 +8,6 @@ from backend.simulator import simulator
 client = TestClient(app)
 
 
-@pytest.fixture(autouse=True)
-def isolated_db(tmp_path, monkeypatch):
-    test_db = str(tmp_path / "test_smartfarm.db")
-    monkeypatch.setenv("SMARTFARM_DB_PATH", test_db)
-    from backend.database import init_db
-    init_db()
-    yield
-
-
 # ==========================================
 # 1. Tests ban đầu (giữ nguyên ý nghĩa 6 case cũ)
 # ==========================================
@@ -88,7 +79,7 @@ def test_FR_BE_05_simulator_auto_action_below_danger_min():
     conn = get_db()
     cursor = conn.cursor()
     cursor.execute("UPDATE actuator_states SET state = 'OFF', mode = 'AUTO' WHERE device_id = 4")
-    cursor.execute("UPDATE thresholds SET danger_min = 70.0 WHERE zone_id = 1 AND metric = 'SOIL'")
+    cursor.execute("UPDATE thresholds SET danger_min = 70.0, warning_min = 70.0 WHERE zone_id = 1 AND metric = 'SOIL'")
     conn.commit()
     conn.close()
 
@@ -98,7 +89,7 @@ def test_FR_BE_05_simulator_auto_action_below_danger_min():
     cursor = conn.cursor()
     cursor.execute("SELECT state FROM actuator_states WHERE device_id = 4")
     state = cursor.fetchone()["state"]
-    cursor.execute("UPDATE thresholds SET danger_min = 30.0 WHERE zone_id = 1 AND metric = 'SOIL'")
+    cursor.execute("UPDATE thresholds SET danger_min = 30.0, warning_min = 45.0 WHERE zone_id = 1 AND metric = 'SOIL'")
     conn.commit()
     conn.close()
 

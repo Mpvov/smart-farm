@@ -1,21 +1,23 @@
 import json
 import os
 import sys
-import tempfile
 import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from starlette.testclient import TestClient
 
-tmp_dir = tempfile.mkdtemp()
-os.environ["SMARTFARM_DB_PATH"] = os.path.join(tmp_dir, "contract_test.db")
-from backend.database import init_db
 from backend.main import app
+from backend.testing import temporary_database
 
-init_db()
 client = TestClient(app)
 SAMPLES_DIR = os.path.join(os.path.dirname(__file__), "samples")
+
+
+@pytest.fixture(scope="module", autouse=True)
+def contract_db():
+    with temporary_database():
+        yield
 
 
 def check_shape(actual, expected, path=""):

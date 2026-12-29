@@ -1,9 +1,8 @@
 import asyncio
 import datetime
-import json
 import random
 from typing import Dict, List, Set
-from backend.database import get_db, log_audit
+from backend.database import transaction
 
 class TelemetrySimulator:
     def __init__(self):
@@ -47,81 +46,76 @@ class TelemetrySimulator:
                 print(f"[Simulator Error] {e}")
 
     async def _generate_step(self):
-        conn = get_db()
-        cursor = conn.cursor()
-        now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now = datetime.datetime.now(datetime.timezone.utc)
+        packets = []
+        rows = []
 
-        # Skip real hardware sensors (is_simulated = 0) when MQTT bridge is active
+        # Skip real hardware sensors (is_simulated = false) when MQTT bridge is active
         from backend.mqtt_bridge import mqtt_bridge
+        query = "SELECT id, metrics, zone_id FROM devices WHERE type = 'SENSOR' AND status = 'ONLINE'"
         if mqtt_bridge.is_enabled:
-            cursor.execute(
-                "SELECT id, hardware_uid, metrics_json, zone_id, is_simulated FROM devices WHERE type = 'SENSOR' AND status = 'ONLINE' AND is_simulated = 1"
-            )
-        else:
-            cursor.execute(
-                "SELECT id, hardware_uid, metrics_json, zone_id, is_simulated FROM devices WHERE type = 'SENSOR' AND status = 'ONLINE'"
-            )
-        sensors = cursor.fetchall()
+            query += " AND is_simulated"
 
-        for s in sensors:
-            device_id = s["id"]
-            zone_id = s["zone_id"]
-            metrics = json.loads(s["metrics_json"])
+        with transaction() as conn:
+            sensors = conn.execute(query + " ORDER BY id").fetchall()
+            thresholds = {
+                (t["zone_id"], t["metric"]): t
+                for t in conn.execute(
+                    "SELECT zone_id, metric, danger_min, danger_max, auto_actions FROM thresholds"
+                ).fetchall()
+            }
 
-            for m in metrics:
-                val = 0.0
-                if m == "TEMP":
-                    val = round(21.0 + random.uniform(-1.5, 2.5), 1)
-                elif m == "HUMI":
-                    val = round(70.0 + random.uniform(-3.0, 4.0), 1)
-                elif m == "SOIL":
-                    val = round(55.0 + random.uniform(-2.0, 2.0), 1)
-                elif m == "LIGHT":
-                    val = round(65.0 + random.uniform(-15.0, 15.0), 1)
+            for s in sensors:
+                device_id = s["id"]
+                zone_id = s["zone_id"]
 
-                # Insert telemetry
-                cursor.execute("""
-                INSERT INTO telemetry (zone_id, device_id, metric, value, recorded_at)
-                VALUES (?, ?, ?, ?, ?)
-                """, (zone_id, device_id, m, val, now_iso))
+                for m in s["metrics"]:
+                    val = 0.0
+                    if m == "TEMP":
+                        val = round(21.0 + random.uniform(-1.5, 2.5), 1)
+                    elif m == "HUMI":
+                        val = round(70.0 + random.uniform(-3.0, 4.0), 1)
+                    elif m == "SOIL":
+                        val = round(55.0 + random.uniform(-2.0, 2.0), 1)
+                    elif m == "LIGHT":
+                        val = round(65.0 + random.uniform(-15.0, 15.0), 1)
 
-                # Check thresholds
-                cursor.execute("""
-                SELECT warning_min, warning_max, danger_min, danger_max, auto_actions_json
-                FROM thresholds WHERE zone_id = ? AND metric = ?
-                """, (zone_id, m))
-                thresh = cursor.fetchone()
-                if thresh:
-                    danger_min = thresh["danger_min"]
-                    danger_max = thresh["danger_max"]
-                    if val < danger_min or val > danger_max:
-                        # Auto trigger action if defined
-                        actions_json = thresh["auto_actions_json"]
-                        if actions_json:
-                            actions = json.loads(actions_json)
-                            for act in actions:
-                                if act.get("action") == "ON" and act.get("target_metric") == "PUMP":
-                                    cursor.execute("""
-                                    UPDATE actuator_states
-                                    SET state = 'ON', last_action_at = ?
-                                    WHERE device_id IN (
-                                        SELECT id FROM devices WHERE zone_id = ? AND type = 'ACTUATOR' AND metrics_json LIKE '%PUMP%'
-                                    ) AND mode = 'AUTO'
-                                    """, (now_iso, zone_id))
+                    rows.append((zone_id, device_id, m, val, now))
 
-                packet = {
-                    "event": "telemetry",
-                    "data": {
-                        "zone_id": zone_id,
-                        "device_id": device_id,
-                        "metric": m,
-                        "value": val,
-                        "timestamp": now_iso
-                    }
-                }
-                await self.broadcast(packet)
+                    # Auto trigger action if value breaches danger bounds
+                    thresh = thresholds.get((zone_id, m))
+                    if thresh and (val < thresh["danger_min"] or val > thresh["danger_max"]):
+                        for act in thresh["auto_actions"]:
+                            if act.get("action") == "ON" and act.get("target_metric") == "PUMP":
+                                conn.execute(
+                                    """
+                                    UPDATE actuator_states SET state = 'ON', last_action_at = %s
+                                    WHERE mode = 'AUTO' AND device_id IN (
+                                        SELECT id FROM devices
+                                        WHERE zone_id = %s AND type = 'ACTUATOR' AND metrics @> '["PUMP"]'
+                                    )
+                                    """,
+                                    (now, zone_id),
+                                )
 
-        conn.commit()
-        conn.close()
+                    packets.append({
+                        "event": "telemetry",
+                        "data": {
+                            "zone_id": zone_id,
+                            "device_id": device_id,
+                            "metric": m,
+                            "value": val,
+                            "timestamp": now.isoformat()
+                        }
+                    })
+
+            with conn.cursor() as cursor:
+                cursor.executemany(
+                    "INSERT INTO telemetry (zone_id, device_id, metric, value, recorded_at) VALUES (%s, %s, %s, %s, %s)",
+                    rows,
+                )
+
+        for packet in packets:
+            await self.broadcast(packet)
 
 simulator = TelemetrySimulator()

@@ -11,6 +11,21 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PYTHONPATH: .
+      DATABASE_URL: postgresql://smartfarm:smartfarm@127.0.0.1:5432/smartfarm
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: smartfarm
+          POSTGRES_PASSWORD: smartfarm
+          POSTGRES_DB: smartfarm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U smartfarm"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
