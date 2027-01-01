@@ -2,6 +2,7 @@ import datetime
 import hashlib
 import os
 import threading
+from pathlib import Path
 from typing import Optional
 
 import psycopg
@@ -9,7 +10,23 @@ from dotenv import load_dotenv
 from psycopg.types.json import Jsonb
 from psycopg_pool import ConnectionPool, PoolTimeout
 
-load_dotenv()
+def _load_repo_env(repo_root: Optional[Path] = None) -> None:
+    root = repo_root or Path(__file__).resolve().parent.parent
+    load_dotenv(root / ".env")
+    dot_git = root / ".git"
+    if not dot_git.is_file():
+        return
+    first = dot_git.read_text(encoding="utf-8", errors="ignore").strip()
+    if not first.startswith("gitdir:"):
+        return
+    gitdir = Path(first.split(":", 1)[1].strip())
+    if not gitdir.is_absolute():
+        gitdir = (root / gitdir).resolve()
+    if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
+        load_dotenv(gitdir.parent.parent.parent / ".env")
+
+
+_load_repo_env()
 
 # Khớp với docker-compose.yml, chỉ dùng cho máy lập trình.
 LOCAL_DATABASE_URL = "postgresql://smartfarm:smartfarm@127.0.0.1:5432/smartfarm"
