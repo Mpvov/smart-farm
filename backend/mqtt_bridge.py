@@ -150,7 +150,7 @@ class BackendMqttBridge:
         """Find the Zone 1 non-simulated device (is_simulated = false) matching metric."""
         return conn.execute(
             """
-            SELECT d.id, d.name, d.zone_id, z.name AS zone_name, f.name AS farm_name
+            SELECT d.id, d.name, d.zone_id, z.name AS zone_name, z.farm_id, f.name AS farm_name
             FROM devices d
             JOIN zones z ON d.zone_id = z.id
             JOIN farms f ON z.farm_id = f.id
@@ -259,11 +259,13 @@ class BackendMqttBridge:
                 return False
 
             row = conn.execute(
-                "SELECT state FROM actuator_states WHERE device_id = %s",
+                "SELECT state, mode FROM actuator_states WHERE device_id = %s",
                 (dev["id"],),
             ).fetchone()
             if row and row["state"] == new_state:
                 return False
+            old_state = row["state"] if row else None
+            old_mode = row["mode"] if row else None
 
             conn.execute(
                 "UPDATE actuator_states SET state = %s, mode = 'MANUAL', last_action_at = now() WHERE device_id = %s",
@@ -277,10 +279,15 @@ class BackendMqttBridge:
             role="SYSTEM",
             event_type="DEVICE_CONTROL",
             action=f"Đồng bộ {dev['name']}: {new_state}",
-            details=f"Trạng thái đổi sang {new_state} từ thiết bị thật / Broker",
+            details=f"Trạng thái đổi {old_state} ({old_mode}) -> {new_state} (MANUAL) từ thiết bị thật / Broker",
             farm_name=dev["farm_name"],
             zone_name=dev["zone_name"],
             device_name=dev["name"],
+            farm_id=dev["farm_id"],
+            zone_id=dev["zone_id"],
+            device_id=dev["id"],
+            old_value={"state": old_state, "mode": old_mode},
+            new_value={"state": new_state, "mode": "MANUAL"},
         )
         LOG.info("[MQTT -> DB] Actuator synced: %s=%s", metric, new_state)
         return True

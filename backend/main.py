@@ -184,6 +184,23 @@ def _client_ip(request: Request) -> str:
     )
 
 
+def _parse_iso_datetime(raw: str, end_of_day: bool = False) -> datetime.datetime:
+    s = raw.strip()
+    try:
+        if len(s) == 10:
+            d = datetime.date.fromisoformat(s)
+            t = datetime.time.max if end_of_day else datetime.time.min
+            return datetime.datetime.combine(d, t, tzinfo=datetime.timezone.utc)
+        if s.endswith("Z"):
+            s = s[:-1] + "+00:00"
+        dt = datetime.datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        return dt
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Định dạng thời gian from/to không hợp lệ")
+
+
 def _resolve_session_user(token: str) -> dict:
     try:
         session_uuid = uuid.UUID(token)
@@ -258,9 +275,11 @@ def _assert_zone_access(conn, user: dict, zone_id: int) -> int:
 def _assert_device_access(conn, user: dict, device_id: int):
     dev = conn.execute(
         """
-        SELECT d.id, d.name, d.zone_id, d.metrics, d.is_simulated, z.farm_id
+        SELECT d.id, d.name, d.zone_id, d.metrics, d.is_simulated,
+               z.name AS zone_name, z.farm_id, f.name AS farm_name
         FROM devices d
         JOIN zones z ON z.id = d.zone_id
+        JOIN farms f ON f.id = z.farm_id
         WHERE d.id = %s
         """,
         (device_id,),
@@ -274,9 +293,12 @@ def _assert_device_access(conn, user: dict, device_id: int):
 def _assert_alert_access(conn, user: dict, alert_id: int):
     alert = conn.execute(
         """
-        SELECT a.id, a.zone_id, z.farm_id
+        SELECT a.id, a.zone_id, a.device_id, a.status, a.note,
+               z.name AS zone_name, z.farm_id, f.name AS farm_name, d.name AS device_name
         FROM alerts a
         JOIN zones z ON z.id = a.zone_id
+        JOIN farms f ON f.id = z.farm_id
+        LEFT JOIN devices d ON d.id = a.device_id
         WHERE a.id = %s
         """,
         (alert_id,),
@@ -345,6 +367,8 @@ def login(req: LoginRequest, request: Request):
         "Đăng nhập hệ thống",
         f"Đăng nhập thành công từ {user['email']}",
         ip_address=_client_ip(request),
+        old_value=None,
+        new_value={"email": user["email"], "session_id": str(session_id)},
     )
 
     return {
@@ -416,14 +440,21 @@ def update_me(req: ProfileUpdateRequest, request: Request, user: dict = Depends(
             )
 
     if changed_fields:
+        diff_parts = []
+        if new_full_name is not None and new_full_name != row["full_name"]:
+            diff_parts.append(f"full_name: {row['full_name']} -> {updated_name}")
+        if req.new_password is not None:
+            diff_parts.append("password: *** -> *** (đã đổi)")
         log_audit(
             user["id"],
             updated_name,
             user["role"],
             "PROFILE_UPDATE",
             "Cập nhật hồ sơ cá nhân",
-            f"Cập nhật: {', '.join(changed_fields)}",
+            "; ".join(diff_parts),
             ip_address=_client_ip(request),
+            old_value={"full_name": row["full_name"], "password_changed": False},
+            new_value={"full_name": updated_name, "password_changed": req.new_password is not None},
         )
 
     return {
@@ -451,8 +482,10 @@ def logout(request: Request, user: dict = Depends(get_current_user)):
         user["role"],
         "LOGOUT",
         "Đăng xuất hệ thống",
-        f"Hủy phiên của {user['email']}",
+        f"Hủy phiên của {user['email']} (active -> revoked)",
         ip_address=_client_ip(request),
+        old_value={"session_id": str(user["session_id"]), "revoked": False},
+        new_value={"session_id": str(user["session_id"]), "revoked": True},
     )
     return {"success": True, "message": "Đăng xuất thành công"}
 
@@ -656,6 +689,12 @@ def control_device(device_id: int, req: ControlRequest, request: Request, user: 
     now = datetime.datetime.now(datetime.timezone.utc)
     with transaction() as conn:
         dev = _assert_device_access(conn, user, device_id)
+        prev = conn.execute(
+            "SELECT state, mode FROM actuator_states WHERE device_id = %s",
+            (device_id,),
+        ).fetchone()
+        old_state = prev["state"] if prev else None
+        old_mode = prev["mode"] if prev else None
         conn.execute(
             "UPDATE actuator_states SET state = %s, mode = 'MANUAL', last_action_at = %s WHERE device_id = %s",
             (req.action, now, device_id),
@@ -664,15 +703,28 @@ def control_device(device_id: int, req: ControlRequest, request: Request, user: 
     if not dev["is_simulated"] and dev["metrics"]:
         mqtt_bridge.publish_actuator_command(dev["metrics"][0], req.action)
 
+    new_val: Dict[str, Any] = {"state": req.action, "mode": "MANUAL"}
+    duration_note = ""
+    if req.duration_minutes is not None:
+        new_val["duration_minutes"] = req.duration_minutes
+        duration_note = f", thời lượng {req.duration_minutes} phút"
+
     log_audit(
         user["id"],
         user["full_name"],
         user["role"],
         "DEVICE_CONTROL",
         f"Điều khiển {dev['name']}: {req.action}",
-        f"Lệnh chuyển sang {req.action} (Thủ công) qua Dashboard Web",
+        f"Chuyển trạng thái {old_state} ({old_mode}) -> {req.action} (MANUAL){duration_note}",
+        farm_name=dev["farm_name"],
+        zone_name=dev["zone_name"],
         device_name=dev["name"],
         ip_address=_client_ip(request),
+        farm_id=dev["farm_id"],
+        zone_id=dev["zone_id"],
+        device_id=dev["id"],
+        old_value={"state": old_state, "mode": old_mode},
+        new_value=new_val,
     )
 
     return {
@@ -712,7 +764,63 @@ def update_zone_thresholds(
     admin: dict = Depends(require_admin),
 ):
     with transaction() as conn:
+        zone_ctx = conn.execute(
+            """
+            SELECT z.name AS zone_name, z.farm_id, f.name AS farm_name
+            FROM zones z
+            JOIN farms f ON f.id = z.farm_id
+            WHERE z.id = %s
+            """,
+            (zone_id,),
+        ).fetchone()
+        existing_rows = conn.execute(
+            """
+            SELECT metric, warning_min, warning_max, danger_min, danger_max, auto_actions
+            FROM thresholds
+            WHERE zone_id = %s
+            """,
+            (zone_id,),
+        ).fetchall()
+        existing_by_metric = {r["metric"]: r for r in existing_rows}
+
+        old_map: Dict[str, Any] = {}
+        new_map: Dict[str, Any] = {}
+        diff_parts: List[str] = []
+
         for item in req.thresholds:
+            new_actions = item.auto_actions or []
+            prev = existing_by_metric.get(item.metric)
+            old_entry = (
+                {
+                    "warning_min": prev["warning_min"],
+                    "warning_max": prev["warning_max"],
+                    "danger_min": prev["danger_min"],
+                    "danger_max": prev["danger_max"],
+                    "auto_actions": prev["auto_actions"],
+                }
+                if prev
+                else None
+            )
+            new_entry = {
+                "warning_min": item.warning_min,
+                "warning_max": item.warning_max,
+                "danger_min": item.danger_min,
+                "danger_max": item.danger_max,
+                "auto_actions": new_actions,
+            }
+            old_map[item.metric] = old_entry
+            new_map[item.metric] = new_entry
+            if prev:
+                diff_parts.append(
+                    f"{item.metric}: warn [{prev['warning_min']}, {prev['warning_max']}] -> [{item.warning_min}, {item.warning_max}], "
+                    f"danger [{prev['danger_min']}, {prev['danger_max']}] -> [{item.danger_min}, {item.danger_max}]"
+                )
+            else:
+                diff_parts.append(
+                    f"{item.metric}: null -> warn [{item.warning_min}, {item.warning_max}], "
+                    f"danger [{item.danger_min}, {item.danger_max}]"
+                )
+
             conn.execute(
                 """
                 INSERT INTO thresholds (zone_id, metric, warning_min, warning_max, danger_min, danger_max, auto_actions)
@@ -731,7 +839,7 @@ def update_zone_thresholds(
                     item.warning_max,
                     item.danger_min,
                     item.danger_max,
-                    Jsonb(item.auto_actions or []),
+                    Jsonb(new_actions),
                 ),
             )
 
@@ -741,8 +849,14 @@ def update_zone_thresholds(
         admin["role"],
         "CONFIG_CHANGE",
         "Cập nhật ngưỡng an toàn",
-        f"Zone {zone_id}: Cập nhật {len(req.thresholds)} cấu hình ngưỡng",
+        "; ".join(diff_parts),
+        farm_name=zone_ctx["farm_name"] if zone_ctx else None,
+        zone_name=zone_ctx["zone_name"] if zone_ctx else None,
         ip_address=_client_ip(request),
+        farm_id=zone_ctx["farm_id"] if zone_ctx else None,
+        zone_id=zone_id,
+        old_value=old_map,
+        new_value=new_map,
     )
     return {"success": True, "message": "Đã áp dụng cấu hình ngưỡng mới thành công"}
 
@@ -767,10 +881,22 @@ def get_zone_schedules(zone_id: int, user: dict = Depends(get_current_user)):
 
 
 @app.post("/api/v1/zones/{zone_id}/schedules")
-def create_schedule(zone_id: int, req: ScheduleCreateRequest, _admin: dict = Depends(require_admin)):
+def create_schedule(
+    zone_id: int,
+    req: ScheduleCreateRequest,
+    request: Request,
+    admin: dict = Depends(require_admin),
+):
     with transaction() as conn:
         device = conn.execute(
-            "SELECT id FROM devices WHERE id = %s AND zone_id = %s", (req.device_id, zone_id)
+            """
+            SELECT d.id, d.name AS device_name, z.name AS zone_name, z.farm_id, f.name AS farm_name
+            FROM devices d
+            JOIN zones z ON z.id = d.zone_id
+            JOIN farms f ON f.id = z.farm_id
+            WHERE d.id = %s AND d.zone_id = %s
+            """,
+            (req.device_id, zone_id),
         ).fetchone()
         if not device:
             raise HTTPException(status_code=400, detail="Thiết bị không thuộc Zone này")
@@ -781,13 +907,76 @@ def create_schedule(zone_id: int, req: ScheduleCreateRequest, _admin: dict = Dep
             """,
             (req.device_id, req.start_time, req.duration_minutes, Jsonb(req.days_of_week), req.is_active),
         ).fetchone()["id"]
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "CONFIG_CHANGE",
+        f"Tạo lịch trình #{sched_id}",
+        f"null -> lịch #{sched_id} ({device['device_name']} {req.start_time}, {req.duration_minutes} phút)",
+        farm_name=device["farm_name"],
+        zone_name=device["zone_name"],
+        device_name=device["device_name"],
+        ip_address=_client_ip(request),
+        farm_id=device["farm_id"],
+        zone_id=zone_id,
+        device_id=req.device_id,
+        old_value=None,
+        new_value={
+            "id": sched_id,
+            "device_id": req.device_id,
+            "start_time": req.start_time,
+            "duration_minutes": req.duration_minutes,
+            "days_of_week": req.days_of_week,
+            "is_active": req.is_active,
+        },
+    )
     return {"success": True, "data": {"id": sched_id}, "message": "Tạo lịch trình thành công"}
 
 
 @app.delete("/api/v1/schedules/{schedule_id}")
-def delete_schedule(schedule_id: int, _admin: dict = Depends(require_admin)):
+def delete_schedule(schedule_id: int, request: Request, admin: dict = Depends(require_admin)):
     with transaction() as conn:
+        existing = conn.execute(
+            """
+            SELECT s.id, s.device_id, to_char(s.start_time, 'HH24:MI') AS start_time,
+                   s.duration_minutes, s.days_of_week, s.is_active,
+                   d.name AS device_name, d.zone_id,
+                   z.name AS zone_name, z.farm_id, f.name AS farm_name
+            FROM schedules s
+            JOIN devices d ON d.id = s.device_id
+            JOIN zones z ON z.id = d.zone_id
+            JOIN farms f ON f.id = z.farm_id
+            WHERE s.id = %s
+            """,
+            (schedule_id,),
+        ).fetchone()
         conn.execute("DELETE FROM schedules WHERE id = %s", (schedule_id,))
+    if existing:
+        log_audit(
+            admin["id"],
+            admin["full_name"],
+            admin["role"],
+            "CONFIG_CHANGE",
+            f"Xóa lịch trình #{schedule_id}",
+            f"lịch #{schedule_id} ({existing['device_name']} {existing['start_time']}, {existing['duration_minutes']} phút) -> đã xóa",
+            farm_name=existing["farm_name"],
+            zone_name=existing["zone_name"],
+            device_name=existing["device_name"],
+            ip_address=_client_ip(request),
+            farm_id=existing["farm_id"],
+            zone_id=existing["zone_id"],
+            device_id=existing["device_id"],
+            old_value={
+                "id": existing["id"],
+                "device_id": existing["device_id"],
+                "start_time": existing["start_time"],
+                "duration_minutes": existing["duration_minutes"],
+                "days_of_week": existing["days_of_week"],
+                "is_active": existing["is_active"],
+            },
+            new_value=None,
+        )
     return {"success": True, "message": "Đã xóa lịch trình"}
 
 
@@ -850,7 +1039,7 @@ def get_alerts(
 @app.post("/api/v1/alerts/{alert_id}/acknowledge")
 def acknowledge_alert(alert_id: int, req: AlertAckRequest, request: Request, user: dict = Depends(get_current_user)):
     with transaction() as conn:
-        _assert_alert_access(conn, user, alert_id)
+        alert = _assert_alert_access(conn, user, alert_id)
         conn.execute(
             "UPDATE alerts SET status = 'ACKNOWLEDGED', note = %s, resolved_at = now() WHERE id = %s",
             (req.note, alert_id),
@@ -862,8 +1051,16 @@ def acknowledge_alert(alert_id: int, req: AlertAckRequest, request: Request, use
         user["role"],
         "ALERT_ACK",
         f"Xác nhận xử lý sự cố #{alert_id}",
-        req.note,
+        f"{alert['status']} -> ACKNOWLEDGED | {req.note}",
+        farm_name=alert["farm_name"],
+        zone_name=alert["zone_name"],
+        device_name=alert["device_name"],
         ip_address=_client_ip(request),
+        farm_id=alert["farm_id"],
+        zone_id=alert["zone_id"],
+        device_id=alert["device_id"],
+        old_value={"status": alert["status"], "note": alert["note"]},
+        new_value={"status": "ACKNOWLEDGED", "note": req.note},
     )
     return {"success": True, "message": "Đã xác nhận xử lý cảnh báo"}
 
@@ -975,27 +1172,51 @@ def export_report(
 # ==========================================
 @app.get("/api/v1/audit-logs")
 def get_audit_logs(
-    page: int = 1,
-    limit: int = 20,
+    farm_id: Optional[int] = None,
+    zone_id: Optional[int] = None,
+    user_id: Optional[int] = None,
     event_type: Optional[str] = None,
+    from_ts: Optional[str] = Query(None, alias="from"),
+    to_ts: Optional[str] = Query(None, alias="to"),
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=200),
     _admin: dict = Depends(require_admin),
 ):
-    query = """
-    SELECT id, timestamp, user_id, user_name, role, event_type,
-           farm_name, zone_name, device_name, action, details, ip_address
-    FROM audit_logs WHERE 1=1
-    """
-    params = []
+    where_sql = " WHERE 1=1"
+    where_params: List[Any] = []
+    if farm_id is not None:
+        where_sql += " AND farm_id = %s"
+        where_params.append(farm_id)
+    if zone_id is not None:
+        where_sql += " AND zone_id = %s"
+        where_params.append(zone_id)
+    if user_id is not None:
+        where_sql += " AND user_id = %s"
+        where_params.append(user_id)
     if event_type:
-        query += " AND event_type = %s"
-        params.append(event_type)
+        where_sql += " AND event_type = %s"
+        where_params.append(event_type)
+    if from_ts:
+        where_sql += " AND timestamp >= %s"
+        where_params.append(_parse_iso_datetime(from_ts, end_of_day=False))
+    if to_ts:
+        where_sql += " AND timestamp <= %s"
+        where_params.append(_parse_iso_datetime(to_ts, end_of_day=True))
 
-    query += " ORDER BY timestamp DESC, id DESC LIMIT %s OFFSET %s"
-    params.extend([limit, (page - 1) * limit])
+    query = (
+        """
+        SELECT id, timestamp, user_id, user_name, role, event_type,
+               farm_name, zone_name, device_name, action, details, ip_address
+        FROM audit_logs
+        """
+        + where_sql
+        + " ORDER BY timestamp DESC, id DESC LIMIT %s OFFSET %s"
+    )
+    params = where_params + [limit, (page - 1) * limit]
 
     with transaction() as conn:
         rows = conn.execute(query, params).fetchall()
-        total = conn.execute("SELECT COUNT(*) FROM audit_logs").fetchone()[0]
+        total = conn.execute("SELECT COUNT(*) FROM audit_logs" + where_sql, where_params).fetchone()[0]
 
     return {
         "success": True,
@@ -1007,6 +1228,15 @@ def get_audit_logs(
             "total_pages": (total + limit - 1) // limit,
         },
     }
+
+
+@app.api_route("/api/v1/audit-logs", methods=["PUT", "PATCH", "DELETE"])
+@app.api_route("/api/v1/audit-logs/{log_id}", methods=["PUT", "PATCH", "DELETE"])
+def block_audit_log_mutation(_admin: dict = Depends(require_admin)):
+    raise HTTPException(
+        status_code=status.HTTP_405_METHOD_NOT_ALLOWED,
+        detail="Audit Log là bất biến (append-only), không cho phép sửa hoặc xóa",
+    )
 
 
 # ==========================================
@@ -1034,10 +1264,12 @@ def get_users_farms(_admin: dict = Depends(require_admin)):
 
 
 @app.post("/api/v1/users")
-def create_user(req: UserCreateRequest, _admin: dict = Depends(require_admin)):
+def create_user(req: UserCreateRequest, request: Request, admin: dict = Depends(require_admin)):
     email = normalize_email(req.email)
     if not email:
         raise HTTPException(status_code=400, detail="Email không được để trống")
+    full_name = req.full_name.strip()
+    assigned_ids = list(dict.fromkeys(req.assigned_farm_ids or []))
     try:
         with transaction() as conn:
             exists = conn.execute("SELECT 1 FROM users WHERE lower(email) = %s", (email,)).fetchone()
@@ -1045,26 +1277,54 @@ def create_user(req: UserCreateRequest, _admin: dict = Depends(require_admin)):
                 raise HTTPException(status_code=400, detail="Email đã tồn tại trong hệ thống")
             user_id = conn.execute(
                 "INSERT INTO users (email, password_hash, full_name, role) VALUES (%s, %s, %s, %s) RETURNING id",
-                (email, hash_password(req.password), req.full_name.strip(), req.role),
+                (email, hash_password(req.password), full_name, req.role),
             ).fetchone()["id"]
-            if req.assigned_farm_ids:
-                for fid in dict.fromkeys(req.assigned_farm_ids):
-                    conn.execute(
-                        "INSERT INTO user_farms (user_id, farm_id) VALUES (%s, %s) ON CONFLICT (user_id, farm_id) DO NOTHING",
-                        (user_id, fid),
-                    )
+            for fid in assigned_ids:
+                conn.execute(
+                    "INSERT INTO user_farms (user_id, farm_id) VALUES (%s, %s) ON CONFLICT (user_id, farm_id) DO NOTHING",
+                    (user_id, fid),
+                )
     except psycopg.errors.UniqueViolation:
         raise HTTPException(status_code=400, detail="Email đã tồn tại trong hệ thống")
 
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "USER_MANAGEMENT",
+        f"Tạo tài khoản #{user_id}",
+        f"null -> {email} ({req.role}, farms={assigned_ids})",
+        ip_address=_client_ip(request),
+        old_value=None,
+        new_value={
+            "id": user_id,
+            "email": email,
+            "full_name": full_name,
+            "role": req.role,
+            "assigned_farm_ids": assigned_ids,
+        },
+    )
     return {"success": True, "data": {"id": user_id}, "message": "Tạo người dùng thành công"}
 
 
 @app.put("/api/v1/users/{user_id}")
-def update_user(user_id: int, req: UserUpdateRequest, _admin: dict = Depends(require_admin)):
+def update_user(
+    user_id: int,
+    req: UserUpdateRequest,
+    request: Request,
+    admin: dict = Depends(require_admin),
+):
     with transaction() as conn:
         existing = conn.execute("SELECT id, full_name, role FROM users WHERE id = %s", (user_id,)).fetchone()
         if not existing:
             raise HTTPException(status_code=404, detail="Người dùng không tồn tại")
+
+        old_assigned = [
+            r["farm_id"]
+            for r in conn.execute(
+                "SELECT farm_id FROM user_farms WHERE user_id = %s ORDER BY farm_id", (user_id,)
+            ).fetchall()
+        ]
 
         full_name = existing["full_name"]
         if req.full_name is not None:
@@ -1097,6 +1357,34 @@ def update_user(user_id: int, req: UserUpdateRequest, _admin: dict = Depends(req
                 "SELECT farm_id FROM user_farms WHERE user_id = %s ORDER BY farm_id", (user_id,)
             ).fetchall()
         ]
+
+    diff_parts = []
+    if full_name != existing["full_name"]:
+        diff_parts.append(f"full_name: {existing['full_name']} -> {full_name}")
+    if role != existing["role"]:
+        diff_parts.append(f"role: {existing['role']} -> {role}")
+    if assigned != old_assigned:
+        diff_parts.append(f"assigned_farm_ids: {old_assigned} -> {assigned}")
+
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "USER_MANAGEMENT",
+        f"Cập nhật tài khoản #{user_id}",
+        "; ".join(diff_parts) if diff_parts else "Không thay đổi",
+        ip_address=_client_ip(request),
+        old_value={
+            "full_name": existing["full_name"],
+            "role": existing["role"],
+            "assigned_farm_ids": old_assigned,
+        },
+        new_value={
+            "full_name": full_name,
+            "role": role,
+            "assigned_farm_ids": assigned,
+        },
+    )
 
     return {
         "success": True,
@@ -1140,9 +1428,17 @@ def create_farm(req: FarmCreateRequest, request: Request, admin: dict = Depends(
         admin["role"],
         "CONFIG_CHANGE",
         "Tạo nông trại mới",
-        f"Farm #{fid}: {req.name} ({req.location}, {req.total_area} m²)",
+        f"null -> Farm #{fid}: {req.name} ({req.location}, {req.total_area} m²)",
         farm_name=req.name,
         ip_address=_client_ip(request),
+        farm_id=fid,
+        old_value=None,
+        new_value={
+            "id": fid,
+            "name": req.name,
+            "location": req.location,
+            "total_area": req.total_area,
+        },
     )
     return {"success": True, "data": {"id": fid}, "message": "Tạo nông trại thành công"}
 
@@ -1167,8 +1463,15 @@ def get_farm_zones(farm_id: int, user: dict = Depends(get_current_user)):
 
 
 @app.post("/api/v1/farms/{farm_id}/zones")
-def create_zone(farm_id: int, req: ZoneCreateRequest, _admin: dict = Depends(require_admin)):
+def create_zone(
+    farm_id: int,
+    req: ZoneCreateRequest,
+    request: Request,
+    admin: dict = Depends(require_admin),
+):
     with transaction() as conn:
+        farm_row = conn.execute("SELECT name FROM farms WHERE id = %s", (farm_id,)).fetchone()
+        farm_name = farm_row["name"] if farm_row else None
         zid = conn.execute(
             """
             INSERT INTO zones (farm_id, name, crop_type, area_m2, description)
@@ -1176,6 +1479,28 @@ def create_zone(farm_id: int, req: ZoneCreateRequest, _admin: dict = Depends(req
             """,
             (farm_id, req.name, req.crop_type, req.area_m2, req.description),
         ).fetchone()["id"]
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "CONFIG_CHANGE",
+        "Tạo khu vực canh tác mới",
+        f"null -> Zone #{zid}: {req.name} ({req.crop_type}, {req.area_m2} m²)",
+        farm_name=farm_name,
+        zone_name=req.name,
+        ip_address=_client_ip(request),
+        farm_id=farm_id,
+        zone_id=zid,
+        old_value=None,
+        new_value={
+            "id": zid,
+            "farm_id": farm_id,
+            "name": req.name,
+            "crop_type": req.crop_type,
+            "area_m2": req.area_m2,
+            "description": req.description,
+        },
+    )
     return {"success": True, "data": {"id": zid}, "message": "Tạo khu vực canh tác thành công"}
 
 
@@ -1220,9 +1545,18 @@ def get_devices(
 
 
 @app.post("/api/v1/devices")
-def create_device(req: DeviceCreateRequest, _admin: dict = Depends(require_admin)):
+def create_device(req: DeviceCreateRequest, request: Request, admin: dict = Depends(require_admin)):
     try:
         with transaction() as conn:
+            zone_ctx = conn.execute(
+                """
+                SELECT z.name AS zone_name, z.farm_id, f.name AS farm_name
+                FROM zones z
+                JOIN farms f ON f.id = z.farm_id
+                WHERE z.id = %s
+                """,
+                (req.zone_id,),
+            ).fetchone()
             dev_id = conn.execute(
                 """
                 INSERT INTO devices (hardware_uid, name, type, metrics, zone_id, is_simulated)
@@ -1235,6 +1569,31 @@ def create_device(req: DeviceCreateRequest, _admin: dict = Depends(require_admin
     except psycopg.errors.UniqueViolation:
         raise HTTPException(status_code=400, detail="Không thể tạo thiết bị: mã phần cứng đã tồn tại")
 
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "CONFIG_CHANGE",
+        "Đăng ký thiết bị mới",
+        f"null -> Device #{dev_id}: {req.name} ({req.hardware_uid}, {req.type})",
+        farm_name=zone_ctx["farm_name"] if zone_ctx else None,
+        zone_name=zone_ctx["zone_name"] if zone_ctx else None,
+        device_name=req.name,
+        ip_address=_client_ip(request),
+        farm_id=zone_ctx["farm_id"] if zone_ctx else None,
+        zone_id=req.zone_id,
+        device_id=dev_id,
+        old_value=None,
+        new_value={
+            "id": dev_id,
+            "hardware_uid": req.hardware_uid,
+            "name": req.name,
+            "type": req.type,
+            "metrics": req.metrics,
+            "zone_id": req.zone_id,
+            "is_simulated": req.is_simulated,
+        },
+    )
     return {"success": True, "data": {"id": dev_id}, "message": "Đăng ký thiết bị thành công"}
 
 

@@ -4,7 +4,7 @@ import hmac
 import os
 import threading
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 import psycopg
 from dotenv import load_dotenv
@@ -329,15 +329,52 @@ def seed_data(conn: psycopg.Connection):
             )
 
 
-def log_audit(user_id: Optional[int], user_name: str, role: str, event_type: str,
-              action: str, details: Optional[str] = None, farm_name: Optional[str] = None,
-              zone_name: Optional[str] = None, device_name: Optional[str] = None,
-              ip_address: Optional[str] = "127.0.0.1"):
-    with transaction() as conn:
-        conn.execute(
-            """
-            INSERT INTO audit_logs (user_id, user_name, role, event_type, farm_name, zone_name, device_name, action, details, ip_address)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (user_id, user_name, role, event_type, farm_name, zone_name, device_name, action, details, ip_address),
+def log_audit(
+    user_id: Optional[int],
+    user_name: str,
+    role: str,
+    event_type: str,
+    action: str,
+    details: Optional[str] = None,
+    farm_name: Optional[str] = None,
+    zone_name: Optional[str] = None,
+    device_name: Optional[str] = None,
+    ip_address: Optional[str] = "127.0.0.1",
+    farm_id: Optional[int] = None,
+    zone_id: Optional[int] = None,
+    device_id: Optional[int] = None,
+    old_value: Optional[Any] = None,
+    new_value: Optional[Any] = None,
+    conn: Optional[psycopg.Connection] = None,
+):
+    sql = """
+        INSERT INTO audit_logs (
+            user_id, user_name, role, event_type,
+            farm_id, zone_id, device_id,
+            farm_name, zone_name, device_name,
+            action, details, old_value, new_value, ip_address
         )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+    """
+    params = (
+        user_id,
+        user_name,
+        role,
+        event_type,
+        farm_id,
+        zone_id,
+        device_id,
+        farm_name,
+        zone_name,
+        device_name,
+        action,
+        details,
+        Jsonb(old_value) if old_value is not None else None,
+        Jsonb(new_value) if new_value is not None else None,
+        ip_address,
+    )
+    if conn is not None:
+        conn.execute(sql, params)
+    else:
+        with transaction() as tx_conn:
+            tx_conn.execute(sql, params)

@@ -31,6 +31,22 @@ def check_shape(actual, expected, path=""):
             if err:
                 return err
     elif isinstance(actual, list) and expected and actual:
+        if isinstance(actual[0], dict) and all(isinstance(item, dict) for item in expected):
+            if set(actual[0].keys()) != set(expected[0].keys()):
+                return f"{path}[0]: keys khong khop ({set(actual[0].keys())} != {set(expected[0].keys())})"
+            for k in expected[0]:
+                samples = [item[k] for item in expected if k in item]
+                allowed_types = {type(v) for v in samples}
+                actual_val = actual[0][k]
+                if type(actual_val) not in allowed_types:
+                    allowed = "/".join(sorted(t.__name__ for t in allowed_types))
+                    return f"{path}[0].{k}: kieu khong khop ({type(actual_val).__name__} != {allowed})"
+                if isinstance(actual_val, (dict, list)):
+                    match_sample = next(v for v in samples if type(v) is type(actual_val))
+                    err = check_shape(actual_val, match_sample, f"{path}[0].{k}" if path else f"[0].{k}")
+                    if err:
+                        return err
+            return None
         return check_shape(actual[0], expected[0], f"{path}[0]")
     return None
 
