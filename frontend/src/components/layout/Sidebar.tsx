@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { LogOut, PanelLeftClose, PanelLeftOpen, UserCircle } from 'lucide-react';
 import { useFarmStore } from '../../store/useFarmStore';
 import { getVisibleNavGroups } from '../../config/navigation';
 import { Tooltip } from '../ui/Tooltip';
+import { ProfileModal } from './ProfileModal';
 
 export const Sidebar: React.FC = () => {
   const {
@@ -17,6 +18,7 @@ export const Sidebar: React.FC = () => {
 
   const groups = getVisibleNavGroups(user?.role);
   const badgeText = unreadAlertsCount > 99 ? '99+' : String(unreadAlertsCount);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   return (
     <aside
@@ -146,38 +148,55 @@ export const Sidebar: React.FC = () => {
       <div className="p-3 border-t border-slate-800 shrink-0 space-y-2">
         {sidebarCollapsed ? (
           <Tooltip
-            title={user?.full_name || 'Người dùng'}
-            description={`${user?.role || 'OPERATOR'}${user?.email ? ` · ${user.email}` : ''}`}
+            title="Hồ sơ cá nhân"
+            description="Mở hộp thoại sửa họ tên hoặc đổi mật khẩu."
             placement="right"
             className="flex justify-center w-full"
           >
-            <div className="w-9 h-9 rounded-xl bg-slate-800/50 border border-slate-800 flex items-center justify-center text-emerald-400">
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              aria-label="Mở hồ sơ cá nhân"
+              className="w-9 h-9 rounded-xl bg-slate-800/50 border border-slate-800 hover:bg-slate-800 flex items-center justify-center text-emerald-400 transition"
+            >
               <UserCircle className="w-5 h-5" />
-            </div>
+            </button>
           </Tooltip>
         ) : (
-          <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-slate-800/50 border border-slate-800">
-            <UserCircle className="w-8 h-8 text-emerald-400 shrink-0" />
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold text-slate-100 truncate">
-                {user?.full_name || 'Người dùng'}
+          <Tooltip
+            title="Hồ sơ cá nhân"
+            description="Mở hộp thoại sửa họ tên hoặc đổi mật khẩu."
+            placement="right"
+            className="block w-full"
+          >
+            <button
+              type="button"
+              onClick={() => setProfileOpen(true)}
+              aria-label="Mở hồ sơ cá nhân"
+              className="w-full text-left flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-slate-800/50 border border-slate-800 hover:bg-slate-800 transition"
+            >
+              <UserCircle className="w-8 h-8 text-emerald-400 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-semibold text-slate-100 truncate">
+                  {user?.full_name || 'Người dùng'}
+                </div>
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
+                      user?.role === 'ADMIN'
+                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                        : 'bg-sky-500/10 text-sky-400 border border-slate-700'
+                    }`}
+                  >
+                    {user?.role || 'OPERATOR'}
+                  </span>
+                </div>
+                {user?.email && (
+                  <div className="text-[11px] text-slate-400 truncate mt-0.5">{user.email}</div>
+                )}
               </div>
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <span
-                  className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold ${
-                    user?.role === 'ADMIN'
-                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                      : 'bg-sky-500/10 text-sky-400 border border-slate-700'
-                  }`}
-                >
-                  {user?.role || 'OPERATOR'}
-                </span>
-              </div>
-              {user?.email && (
-                <div className="text-[11px] text-slate-400 truncate mt-0.5">{user.email}</div>
-              )}
-            </div>
-          </div>
+            </button>
+          </Tooltip>
         )}
 
         <Tooltip
@@ -200,6 +219,7 @@ export const Sidebar: React.FC = () => {
           </button>
         </Tooltip>
       </div>
+      <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
     </aside>
   );
 };

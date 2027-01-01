@@ -24,11 +24,11 @@
 
 ## Cần làm
 
-- [ ] Khóa hành vi xác thực hiện có bằng test trước khi sửa đổi.
-- [ ] Thay băm SHA256 trần ở `backend/database.py` bằng băm mật khẩu chuẩn an toàn, giới hạn phiên tối đa 24h và hỗ trợ hủy phiên khi đăng xuất.
-- [ ] Hoàn thiện cập nhật hồ sơ cá nhân và gắn kiểm tra RBAC `Admin`/`Operator` theo Farm cho toàn bộ API.
-- [ ] Nối Frontend cho đăng xuất hủy phiên, cập nhật hồ sơ cá nhân và gán Farm cho `Operator` trên `SCR-08`.
-- [ ] Viết test phân quyền theo vai trò và Farm (cấm truy cập chéo Farm trái phép) và pass `scripts/check.ps1`.
+- [x] Khóa hành vi xác thực hiện có bằng test trước khi sửa đổi.
+- [x] Thay băm SHA256 trần ở `backend/database.py` bằng băm mật khẩu chuẩn an toàn, giới hạn phiên tối đa 24h và hỗ trợ hủy phiên khi đăng xuất.
+- [x] Hoàn thiện cập nhật hồ sơ cá nhân và gắn kiểm tra RBAC `Admin`/`Operator` theo Farm cho toàn bộ API.
+- [x] Nối Frontend cho đăng xuất hủy phiên, cập nhật hồ sơ cá nhân và gán Farm cho `Operator` trên `SCR-08`.
+- [x] Viết test phân quyền theo vai trò và Farm (cấm truy cập chéo Farm trái phép) và pass `scripts/check.ps1`.
 
 ## Lưu ý
 
@@ -37,6 +37,6 @@
 
 ## Xong khi nào
 
-- [ ] Hoàn thành đủ mục **Cần làm** và **Đầu ra**.
-- [ ] Đạt tiêu chí kiểm chứng: `powershell -ExecutionPolicy Bypass -File scripts/check.ps1` trả về `OK` (exit `0`), test chặn đúng `401`/`403` cho cả phiên hết hạn, phiên đã đăng xuất và truy cập chéo Farm.
-- [ ] Đã cập nhật tài liệu liên quan (nếu đổi hành vi) và mở PR sạch để người follow nắm.
+- [x] Hoàn thành đủ mục **Cần làm** và **Đầu ra**.
+- [x] Đạt tiêu chí kiểm chứng: `powershell -ExecutionPolicy Bypass -File scripts/check.ps1` trả về `OK` (exit `0`), test chặn đúng `401`/`403` cho cả phiên hết hạn, phiên đã đăng xuất và truy cập chéo Farm.
+- [x] Đã cập nhật tài liệu liên quan (nếu đổi hành vi) và mở PR sạch để người follow nắm.

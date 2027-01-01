@@ -80,6 +80,7 @@ interface FarmState {
   liveTelemetry: Record<string, { value: number; timestamp: string }>;
   setUser: (u: User | null) => void;
   setAuth: (user: User, token: string) => void;
+  clearAuth: () => void;
   setActiveScreen: (screenId: ScreenId) => void;
   setActiveFarmId: (farmId: number) => void;
   setActiveZoneId: (zoneId: number) => void;
@@ -88,11 +89,11 @@ interface FarmState {
   toggleTheme: () => void;
   toggleSidebar: () => void;
   setUnreadAlertsCount: (count: number) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
   updateLiveTelemetry: (metric: string, value: number, timestamp: string) => void;
 }
 
-export const useFarmStore = create<FarmState>((set) => ({
+export const useFarmStore = create<FarmState>((set, get) => ({
   user: initialAuth.user,
   accessToken: initialAuth.accessToken,
   activeScreen: initialAuth.user && initialAuth.accessToken ? 'SCR-02' : 'SCR-01',
@@ -103,7 +104,18 @@ export const useFarmStore = create<FarmState>((set) => ({
   sidebarCollapsed: readInitialSidebarCollapsed(),
   unreadAlertsCount: 0,
   liveTelemetry: {},
-  setUser: (user) => set({ user }),
+  setUser: (user) => {
+    try {
+      if (user) {
+        window.localStorage.setItem(AUTH_USER_STORAGE_KEY, JSON.stringify(user));
+      } else {
+        window.localStorage.removeItem(AUTH_USER_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    set({ user });
+  },
   setAuth: (user, accessToken) => {
     try {
       window.localStorage.setItem(AUTH_TOKEN_STORAGE_KEY, accessToken);
@@ -112,6 +124,15 @@ export const useFarmStore = create<FarmState>((set) => ({
       // Ignore storage errors
     }
     set({ user, accessToken, activeScreen: 'SCR-02' });
+  },
+  clearAuth: () => {
+    try {
+      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+      window.localStorage.removeItem(AUTH_USER_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    set({ user: null, accessToken: null, activeScreen: 'SCR-01', unreadAlertsCount: 0 });
   },
   setActiveScreen: (screenId) => set({ activeScreen: screenId }),
   setActiveFarmId: (farmId) => set({ activeFarmId: farmId }),
@@ -159,14 +180,20 @@ export const useFarmStore = create<FarmState>((set) => ({
       return { sidebarCollapsed: next };
     }),
   setUnreadAlertsCount: (count) => set({ unreadAlertsCount: count }),
-  logout: () => {
+  logout: async () => {
+    const token = get().accessToken;
     try {
-      window.localStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
-      window.localStorage.removeItem(AUTH_USER_STORAGE_KEY);
+      if (token) {
+        await fetch('/api/v1/auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+      }
     } catch {
-      // Ignore storage errors
+      // Always clear local session even if request fails
+    } finally {
+      get().clearAuth();
     }
-    set({ user: null, accessToken: null, activeScreen: 'SCR-01', unreadAlertsCount: 0 });
   },
   updateLiveTelemetry: (metric, value, timestamp) =>
     set((state) => ({

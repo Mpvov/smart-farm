@@ -40,8 +40,14 @@ def _load_sample(name):
         return json.load(f)
 
 
-def _get_admin_headers():
-    res = client.post("/api/v1/auth/login", json={"email": "admin@smartfarm.vn", "password": "admin123"})
+@pytest.fixture(scope="module")
+def admin_headers():
+    res = client.post(
+        "/api/v1/auth/login",
+        json={"email": "admin@smartfarm.vn", "password": "admin123"},
+        headers={"X-Forwarded-For": "198.51.100.200"},
+    )
+    assert res.status_code == 200, res.text
     token = res.json()["data"]["access_token"]
     return {"Authorization": f"Bearer {token}"}
 
@@ -50,31 +56,31 @@ def _get_admin_headers():
     "method,url,body,sample_file,use_auth",
     [
         ("POST", "/api/v1/auth/login", {"email": "admin@smartfarm.vn", "password": "admin123"}, "api_auth_login.json", False),
-        ("GET", "/api/v1/farms", None, "api_farms.json", False),
-        ("POST", "/api/v1/farms", {"name": "Farm Moi", "location": "Da Lat", "total_area": 1000.0}, "api_create_farm.json", False),
-        ("GET", "/api/v1/farms/1/zones", None, "api_farm_zones.json", False),
-        ("POST", "/api/v1/farms/1/zones", {"name": "Z", "crop_type": "T", "area_m2": 10.0, "description": ""}, "api_create_zone.json", False),
-        ("GET", "/api/v1/alerts?farm_id=1", None, "api_alerts.json", False),
-        ("POST", "/api/v1/alerts/1/acknowledge", {"note": "ok"}, "api_alert_acknowledge.json", False),
-        ("GET", "/api/v1/audit-logs", None, "api_audit_logs.json", False),
-        ("GET", "/api/v1/dashboard/summary?farm_id=1", None, "api_dashboard_summary.json", False),
-        ("GET", "/api/v1/zones/1/telemetry/latest", None, "api_telemetry_latest.json", False),
-        ("GET", "/api/v1/zones/1/telemetry/history?metric=SOIL&hours=24", None, "api_telemetry_history.json", False),
-        ("GET", "/api/v1/zones/1/actuators", None, "api_actuators.json", False),
-        ("POST", "/api/v1/devices/4/control", {"action": "ON"}, "api_device_control.json", False),
-        ("GET", "/api/v1/devices?zone_id=1", None, "api_devices.json", False),
-        ("POST", "/api/v1/devices", {"name": "D", "type": "SENSOR", "metrics": ["TEMP"], "zone_id": 1, "hardware_uid": "UID-1"}, "api_create_device.json", False),
-        ("GET", "/api/v1/reports/analytics?farm_id=1&zone_id=1", None, "api_reports_analytics.json", False),
-        ("GET", "/api/v1/zones/1/thresholds", None, "api_thresholds.json", False),
-        ("GET", "/api/v1/zones/1/schedules", None, "api_schedules.json", False),
-        ("POST", "/api/v1/zones/1/schedules", {"device_id": 4, "start_time": "07:00", "duration_minutes": 10, "days_of_week": [1]}, "api_create_schedule.json", False),
-        ("DELETE", "/api/v1/schedules/1", None, "api_delete_schedule.json", False),
-        ("GET", "/api/v1/users", None, "api_users.json", False),
+        ("GET", "/api/v1/farms", None, "api_farms.json", True),
+        ("POST", "/api/v1/farms", {"name": "Farm Moi", "location": "Da Lat", "total_area": 1000.0}, "api_create_farm.json", True),
+        ("GET", "/api/v1/farms/1/zones", None, "api_farm_zones.json", True),
+        ("POST", "/api/v1/farms/1/zones", {"name": "Z", "crop_type": "T", "area_m2": 10.0, "description": ""}, "api_create_zone.json", True),
+        ("GET", "/api/v1/alerts?farm_id=1", None, "api_alerts.json", True),
+        ("POST", "/api/v1/alerts/1/acknowledge", {"note": "ok"}, "api_alert_acknowledge.json", True),
+        ("GET", "/api/v1/audit-logs", None, "api_audit_logs.json", True),
+        ("GET", "/api/v1/dashboard/summary?farm_id=1", None, "api_dashboard_summary.json", True),
+        ("GET", "/api/v1/zones/1/telemetry/latest", None, "api_telemetry_latest.json", True),
+        ("GET", "/api/v1/zones/1/telemetry/history?metric=SOIL&hours=24", None, "api_telemetry_history.json", True),
+        ("GET", "/api/v1/zones/1/actuators", None, "api_actuators.json", True),
+        ("POST", "/api/v1/devices/4/control", {"action": "ON"}, "api_device_control.json", True),
+        ("GET", "/api/v1/devices?zone_id=1", None, "api_devices.json", True),
+        ("POST", "/api/v1/devices", {"name": "D", "type": "SENSOR", "metrics": ["TEMP"], "zone_id": 1, "hardware_uid": "UID-1"}, "api_create_device.json", True),
+        ("GET", "/api/v1/reports/analytics?farm_id=1&zone_id=1", None, "api_reports_analytics.json", True),
+        ("GET", "/api/v1/zones/1/thresholds", None, "api_thresholds.json", True),
+        ("GET", "/api/v1/zones/1/schedules", None, "api_schedules.json", True),
+        ("POST", "/api/v1/zones/1/schedules", {"device_id": 4, "start_time": "07:00", "duration_minutes": 10, "days_of_week": [1]}, "api_create_schedule.json", True),
+        ("DELETE", "/api/v1/schedules/1", None, "api_delete_schedule.json", True),
+        ("GET", "/api/v1/users", None, "api_users.json", True),
         ("POST", "/api/v1/users", {"email": "contract_u@sf.vn", "password": "p", "full_name": "N", "role": "OPERATOR"}, "api_create_user.json", True),
     ],
 )
-def test_api_contract_shape(method, url, body, sample_file, use_auth):
-    headers = _get_admin_headers() if use_auth else {}
+def test_api_contract_shape(method, url, body, sample_file, use_auth, admin_headers):
+    headers = admin_headers if use_auth else {}
     if method == "GET":
         res = client.get(url, headers=headers)
     elif method == "POST":
@@ -87,10 +93,11 @@ def test_api_contract_shape(method, url, body, sample_file, use_auth):
     assert diff is None, f"{sample_file} shape mismatch: {diff}"
 
 
-def test_api_contract_update_thresholds_shape():
+def test_api_contract_update_thresholds_shape(admin_headers):
     res = client.put(
         "/api/v1/zones/1/thresholds",
         json={"thresholds": [{"metric": "SOIL", "warning_min": 35.0, "warning_max": 75.0, "danger_min": 20.0, "danger_max": 85.0}]},
+        headers=admin_headers,
     )
     assert res.status_code == 200
     expected = _load_sample("api_update_thresholds.json")

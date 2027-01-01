@@ -1,5 +1,6 @@
 import datetime
 import hashlib
+import hmac
 import os
 import threading
 from pathlib import Path
@@ -58,8 +59,58 @@ def _configure(conn: psycopg.Connection) -> None:
     conn.commit()
 
 
+SCRYPT_N = 16384
+SCRYPT_R = 8
+SCRYPT_P = 1
+SCRYPT_DKLEN = 32
+
+
+def normalize_email(email: str) -> str:
+    return email.strip().lower()
+
+
 def hash_password(password: str) -> str:
-    return hashlib.sha256(password.encode("utf-8")).hexdigest()
+    salt = os.urandom(16)
+    dk = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=SCRYPT_N,
+        r=SCRYPT_R,
+        p=SCRYPT_P,
+        dklen=SCRYPT_DKLEN,
+    )
+    return f"scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${salt.hex()}${dk.hex()}"
+
+
+def needs_rehash(stored_hash: str) -> bool:
+    return not stored_hash.startswith("scrypt$")
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    if not stored_hash:
+        return False
+    if stored_hash.startswith("scrypt$"):
+        parts = stored_hash.split("$")
+        if len(parts) != 6:
+            return False
+        try:
+            n, r, p = int(parts[1]), int(parts[2]), int(parts[3])
+            salt = bytes.fromhex(parts[4])
+            expected = bytes.fromhex(parts[5])
+            derived = hashlib.scrypt(
+                password.encode("utf-8"),
+                salt=salt,
+                n=n,
+                r=r,
+                p=p,
+                dklen=len(expected),
+            )
+        except (ValueError, MemoryError):
+            return False
+        return hmac.compare_digest(derived, expected)
+    # Tương thích ngược cho hash SHA256 cũ trước phiếu 1.3
+    legacy = hashlib.sha256(password.encode("utf-8")).hexdigest()
+    return hmac.compare_digest(legacy, stored_hash)
 
 
 def database_url() -> str:
@@ -118,6 +169,18 @@ def init_db():
             conn.execute(schema_sql)
             if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
                 seed_data(conn)
+            # Đảm bảo DB đã seed sẵn vẫn gán Farm đầu tiên cho operator@smartfarm.vn
+            conn.execute(
+                """
+                INSERT INTO user_farms (user_id, farm_id)
+                SELECT u.id, f.id
+                FROM users u
+                CROSS JOIN LATERAL (SELECT id FROM farms ORDER BY id LIMIT 1) f
+                WHERE lower(u.email) = 'operator@smartfarm.vn'
+                  AND NOT EXISTS (SELECT 1 FROM user_farms uf WHERE uf.user_id = u.id)
+                ON CONFLICT (user_id, farm_id) DO NOTHING
+                """
+            )
     except (psycopg.OperationalError, PoolTimeout) as exc:
         raise RuntimeError(
             "Không kết nối được PostgreSQL. Trên máy cá nhân: chạy `docker compose up -d --wait`. "
@@ -140,7 +203,7 @@ def seed_data(conn: psycopg.Connection):
         user_cursors = [
             conn.execute(
                 "INSERT INTO users (email, password_hash, full_name, role, created_at) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-                (email, hash_password(password), full_name, role, now),
+                (normalize_email(email), hash_password(password), full_name, role, now),
             )
             for email, password, full_name, role in [
                 ("admin@smartfarm.vn", "admin123", "Quản Trị Viên (Owner)", "ADMIN"),
@@ -153,9 +216,14 @@ def seed_data(conn: psycopg.Connection):
         )
         p.sync()
         admin_id = user_cursors[0].fetchone()["id"]
+        operator_id = user_cursors[1].fetchone()["id"]
         farm_id = farm_cur.fetchone()["id"]
 
-        # 3. Zones (gom 1 roundtrip)
+        # 3. Zones & Operator farm assignment (gom 1 roundtrip)
+        conn.execute(
+            "INSERT INTO user_farms (user_id, farm_id, assigned_at) VALUES (%s, %s, %s) ON CONFLICT (user_id, farm_id) DO NOTHING",
+            (operator_id, farm_id, now),
+        )
         zone_cursors = [
             conn.execute(
                 "INSERT INTO zones (farm_id, name, crop_type, area_m2, description, created_at) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
