@@ -23,9 +23,9 @@
 
 ## Cần làm
 
-- [ ] Rà toàn bộ điểm phát sinh sự kiện trong `backend/main.py` và các tác vụ nền đang ghi thiếu tác nhân hoặc giá trị cũ → mới.
-- [ ] Chuẩn hóa dữ liệu Audit Log đủ ngữ cảnh (`user`, `role`, `farm`, `zone`, `device`, `event_type`, giá trị cũ → mới, `ip_address`).
-- [ ] Đảm bảo bảng Audit Log bất biến (chặn `UPDATE`/`DELETE` từ API và tầng DB nếu phù hợp) và viết test kiểm chứng.
+- [x] Rà toàn bộ điểm phát sinh sự kiện trong `backend/main.py` và các tác vụ nền đang ghi thiếu tác nhân hoặc giá trị cũ → mới.
+- [x] Chuẩn hóa dữ liệu Audit Log đủ ngữ cảnh (`user`, `role`, `farm`, `zone`, `device`, `event_type`, giá trị cũ → mới, `ip_address`).
+- [x] Đảm bảo bảng Audit Log bất biến (chặn `UPDATE`/`DELETE` từ API và tầng DB nếu phù hợp) và viết test kiểm chứng.
 
 ## Lưu ý
 
@@ -34,6 +34,6 @@
 
 ## Xong khi nào
 
-- [ ] Hoàn thành đủ mục **Cần làm** và **Đầu ra**.
-- [ ] Đạt tiêu chí kiểm chứng: `powershell -ExecutionPolicy Bypass -File scripts/check.ps1` trả về `OK` (exit `0`), test chứng minh ghi đúng tác nhân (không hardcode Admin) và không sửa/xóa được Audit Log.
-- [ ] Đã cập nhật tài liệu liên quan (nếu đổi hành vi) và mở PR sạch để người follow nắm.
+- [x] Hoàn thành đủ mục **Cần làm** và **Đầu ra**.
+- [x] Đạt tiêu chí kiểm chứng: `powershell -ExecutionPolicy Bypass -File scripts/check.ps1` trả về `OK` (exit `0`), test chứng minh ghi đúng tác nhân (không hardcode Admin) và không sửa/xóa được Audit Log.
+- [x] Đã cập nhật tài liệu liên quan (nếu đổi hành vi) và mở PR sạch để người follow nắm.

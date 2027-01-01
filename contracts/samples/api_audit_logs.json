@@ -8,9 +8,9 @@
       "user_name": "Quản Trị Viên (Owner)",
       "role": "ADMIN",
       "event_type": "ALERT_ACK",
-      "farm_name": null,
-      "zone_name": null,
-      "device_name": null,
+      "farm_name": "Trang trại Đà Lạt Mộng Mơ",
+      "zone_name": "Khu A - Dâu tây",
+      "device_name": "Cảm biến Độ ẩm đất Z1",
       "action": "Xác nhận xử lý sự cố #1",
       "details": "da kiem tra",
       "ip_address": "127.0.0.1"

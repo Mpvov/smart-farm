@@ -2,7 +2,7 @@ import asyncio
 import datetime
 import random
 from typing import Dict, List, Set
-from backend.database import transaction
+from backend.database import log_audit, transaction
 
 class TelemetrySimulator:
     def __init__(self):
@@ -87,16 +87,44 @@ class TelemetrySimulator:
                     if thresh and (val < thresh["danger_min"] or val > thresh["danger_max"]):
                         for act in thresh["auto_actions"]:
                             if act.get("action") == "ON" and act.get("target_metric") == "PUMP":
-                                conn.execute(
+                                triggered = conn.execute(
                                     """
-                                    UPDATE actuator_states SET state = 'ON', last_action_at = %s
-                                    WHERE mode = 'AUTO' AND device_id IN (
-                                        SELECT id FROM devices
-                                        WHERE zone_id = %s AND type = 'ACTUATOR' AND metrics @> '["PUMP"]'
-                                    )
+                                    UPDATE actuator_states a
+                                    SET state = 'ON', last_action_at = %s
+                                    FROM devices d
+                                    JOIN zones z ON z.id = d.zone_id
+                                    JOIN farms f ON f.id = z.farm_id
+                                    WHERE a.device_id = d.id
+                                      AND a.mode = 'AUTO'
+                                      AND a.state <> 'ON'
+                                      AND d.zone_id = %s
+                                      AND d.type = 'ACTUATOR'
+                                      AND d.metrics @> '["PUMP"]'
+                                    RETURNING d.id AS device_id, d.name AS device_name,
+                                              z.id AS zone_id, z.name AS zone_name,
+                                              f.id AS farm_id, f.name AS farm_name
                                     """,
                                     (now, zone_id),
-                                )
+                                ).fetchall()
+                                for t in triggered:
+                                    log_audit(
+                                        user_id=None,
+                                        user_name="Hệ thống tự động (Simulator)",
+                                        role="SYSTEM",
+                                        event_type="DEVICE_CONTROL",
+                                        action=f"Tự động bật {t['device_name']}: ON",
+                                        details=f"OFF (AUTO) -> ON (AUTO) do {m}={val} vượt ngưỡng nguy hiểm [{thresh['danger_min']}, {thresh['danger_max']}]",
+                                        farm_name=t["farm_name"],
+                                        zone_name=t["zone_name"],
+                                        device_name=t["device_name"],
+                                        ip_address="127.0.0.1",
+                                        farm_id=t["farm_id"],
+                                        zone_id=t["zone_id"],
+                                        device_id=t["device_id"],
+                                        old_value={"state": "OFF", "mode": "AUTO"},
+                                        new_value={"state": "ON", "mode": "AUTO", "trigger_metric": m, "trigger_value": val},
+                                        conn=conn,
+                                    )
 
                     packets.append({
                         "event": "telemetry",
