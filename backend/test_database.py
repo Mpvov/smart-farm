@@ -1,11 +1,12 @@
 import datetime
+import os
 import time
 
 import psycopg
 import pytest
 from starlette.testclient import TestClient
 
-from backend.database import close_pool, init_db, transaction
+from backend.database import _load_repo_env, close_pool, init_db, transaction
 from backend.main import app
 
 client = TestClient(app)
@@ -69,3 +70,21 @@ def test_NFR_05_report_over_10000_records_under_2_seconds():
     assert res.status_code == 200
     assert len(res.json()["data"]["series"]) == 24
     assert time.perf_counter() - t0 < 2.0
+
+
+def test_worktree_loads_env_from_main_repo_fallback(tmp_path, monkeypatch):
+    main_repo = tmp_path / "main"
+    wt = tmp_path / "wt"
+    (main_repo / ".git" / "worktrees" / "wt1").mkdir(parents=True)
+    wt.mkdir()
+    (main_repo / ".env").write_text("TEST_WORKTREE_VAR=from_main\n", encoding="utf-8")
+    (wt / ".git").write_text(f"gitdir: {main_repo / '.git' / 'worktrees' / 'wt1'}\n", encoding="utf-8")
+
+    monkeypatch.delenv("TEST_WORKTREE_VAR", raising=False)
+    _load_repo_env(wt)
+    assert os.environ.get("TEST_WORKTREE_VAR") == "from_main"
+
+    monkeypatch.delenv("TEST_WORKTREE_VAR", raising=False)
+    (wt / ".env").write_text("TEST_WORKTREE_VAR=from_wt\n", encoding="utf-8")
+    _load_repo_env(wt)
+    assert os.environ.get("TEST_WORKTREE_VAR") == "from_wt"
