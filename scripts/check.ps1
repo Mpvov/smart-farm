@@ -230,7 +230,12 @@ python -c "import pytest" 2>$null
 if ($LASTEXITCODE -ne 0) {
   $fail += "backend tests: chua cai dat pytest -> pip install -r backend/requirements.txt"
 } else {
-  python -m pytest backend -q
+  python -c "import xdist" 2>$null
+  if ($LASTEXITCODE -eq 0) {
+    python -m pytest backend -q -n 4
+  } else {
+    python -m pytest backend -q
+  }
   if ($LASTEXITCODE -ne 0) {
     $fail += "backend tests: pytest FAIL -> sua backend code cho pass hoac kiem tra test"
   }

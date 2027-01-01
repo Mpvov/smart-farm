@@ -52,7 +52,7 @@ jobs:
 
       - name: Run backend tests
         run: |
-          python -m pytest backend -q
+          python -m pytest backend -q -n 4
 
       - name: Build frontend
         run: |

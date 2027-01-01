@@ -7,7 +7,7 @@ from typing import Optional
 import psycopg
 from dotenv import load_dotenv
 from psycopg.types.json import Jsonb
-from psycopg_pool import ConnectionPool
+from psycopg_pool import ConnectionPool, PoolTimeout
 
 load_dotenv()
 
@@ -92,157 +92,156 @@ def get_db() -> psycopg.Connection:
 
 def init_db():
     """Tạo bảng còn thiếu và nạp dữ liệu mẫu khi CSDL trống. Chạy lại không mất dữ liệu."""
+    with open(SCHEMA_PATH, encoding="utf-8") as f:
+        schema_sql = f.read()
     try:
-        psycopg.connect(database_url(), connect_timeout=10).close()
-    except psycopg.OperationalError as exc:
+        with transaction() as conn:
+            # Hai tiến trình cùng khởi động thì tiến trình sau phải chờ, tránh nạp dữ liệu mẫu hai lần.
+            conn.execute("SELECT pg_advisory_xact_lock(%s)", (INIT_LOCK_ID,))
+            conn.execute(schema_sql)
+            if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+                seed_data(conn)
+    except (psycopg.OperationalError, PoolTimeout) as exc:
         raise RuntimeError(
             "Không kết nối được PostgreSQL. Trên máy cá nhân: chạy `docker compose up -d --wait`. "
             "Trên server: kiểm tra biến môi trường DATABASE_URL."
         ) from exc
 
-    with open(SCHEMA_PATH, encoding="utf-8") as f:
-        schema_sql = f.read()
-    with transaction() as conn:
-        # Hai tiến trình cùng khởi động thì tiến trình sau phải chờ, tránh nạp dữ liệu mẫu hai lần.
-        conn.execute("SELECT pg_advisory_xact_lock(%s)", (INIT_LOCK_ID,))
-        conn.execute(schema_sql)
-        if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
-            seed_data(conn)
-
-
-def _insert(conn: psycopg.Connection, sql: str, params: tuple) -> int:
-    return conn.execute(sql + " RETURNING id", params).fetchone()["id"]
-
 
 def seed_data(conn: psycopg.Connection):
     now = datetime.datetime.now(datetime.timezone.utc)
-
-    # 1. Users
-    admin_id = None
-    for email, password, full_name, role in [
-        ("admin@smartfarm.vn", "admin123", "Quản Trị Viên (Owner)", "ADMIN"),
-        ("operator@smartfarm.vn", "operator123", "Trần Kỹ Thuật (Operator)", "OPERATOR"),
-    ]:
-        user_id = _insert(
-            conn,
-            "INSERT INTO users (email, password_hash, full_name, role, created_at) VALUES (%s, %s, %s, %s, %s)",
-            (email, hash_password(password), full_name, role, now),
-        )
-        admin_id = admin_id or user_id
-
-    # 2. Farms
     farm_name = "Trang trại Đà Lạt Mộng Mơ"
-    farm_id = _insert(
-        conn,
-        "INSERT INTO farms (name, location, total_area, created_at) VALUES (%s, %s, %s, %s)",
-        (farm_name, "Phường 7, TP. Đà Lạt, Lâm Đồng", 5000.0, now),
-    )
-
-    # 3. Zones
-    zone_ids = [
-        _insert(
-            conn,
-            "INSERT INTO zones (farm_id, name, crop_type, area_m2, description, created_at) VALUES (%s, %s, %s, %s, %s, %s)",
-            (farm_id, name, crop, area, desc, now),
-        )
-        for name, crop, area, desc in [
-            ("Khu A - Dâu tây", "Dâu tây New Zealand", 1200.0, "Canh tác ngoài trời luống cao"),
-            ("Khu B - Cà chua bi", "Cà chua bi Cherry", 1500.0, "Canh tác ngoài trời giàn leo"),
-            ("Khu C - Xà lách thủy canh", "Xà lách Romaine", 1000.0, "Canh tác máng bán tự nhiên"),
-            ("Khu D - Ớt chuông", "Ớt chuông Đà Lạt", 1300.0, "Canh tác ngoài trời luống thấp"),
-        ]
+    zones_spec = [
+        ("Khu A - Dâu tây", "Dâu tây New Zealand", 1200.0, "Canh tác ngoài trời luống cao"),
+        ("Khu B - Cà chua bi", "Cà chua bi Cherry", 1500.0, "Canh tác ngoài trời giàn leo"),
+        ("Khu C - Xà lách thủy canh", "Xà lách Romaine", 1000.0, "Canh tác máng bán tự nhiên"),
+        ("Khu D - Ớt chuông", "Ớt chuông Đà Lạt", 1300.0, "Canh tác ngoài trời luống thấp"),
     ]
-    zone1 = zone_ids[0]
 
-    # 4. Devices: Zone 1 gắn phần cứng thật (PoC), các Zone còn lại giả lập
-    devices = [
-        ("DHT20-Z1-01", "Cảm biến Vi khí hậu Z1", "SENSOR", ["TEMP", "HUMI"], zone1, False),
-        ("SOIL-Z1-01", "Cảm biến Độ ẩm đất Z1", "SENSOR", ["SOIL"], zone1, False),
-        ("LIGHT-Z1-01", "Cảm biến Ánh sáng Z1", "SENSOR", ["LIGHT"], zone1, False),
-        ("PUMP-Z1-01", "Máy bơm tưới đất Z1", "ACTUATOR", ["PUMP"], zone1, False),
-        ("VALVE-Z1-01", "Van điện từ luống Z1", "ACTUATOR", ["VALVE"], zone1, True),
-        ("LED-Z1-01", "Đèn chiếu sáng xua côn trùng Z1", "ACTUATOR", ["LED"], zone1, False),
-    ]
-    for i, zid in enumerate(zone_ids[1:], start=2):
-        devices += [
-            (f"DHT20-Z{i}-01", f"Cảm biến Vi khí hậu Z{i}", "SENSOR", ["TEMP", "HUMI"], zid, True),
-            (f"SOIL-Z{i}-01", f"Cảm biến Độ ẩm đất Z{i}", "SENSOR", ["SOIL"], zid, True),
-            (f"LIGHT-Z{i}-01", f"Cảm biến Ánh sáng Z{i}", "SENSOR", ["LIGHT"], zid, True),
-            (f"PUMP-Z{i}-01", f"Máy bơm tưới đất Z{i}", "ACTUATOR", ["PUMP"], zid, True),
-            (f"LED-Z{i}-01", f"Đèn chiếu sáng Z{i}", "ACTUATOR", ["LED"], zid, True),
-        ]
-    device_ids = {}
-    for uid, name, dtype, metrics, zid, is_sim in devices:
-        device_ids[uid] = _insert(
-            conn,
-            "INSERT INTO devices (hardware_uid, name, type, metrics, zone_id, is_simulated, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s)",
-            (uid, name, dtype, Jsonb(metrics), zid, is_sim, now),
-        )
-        if dtype == "ACTUATOR":
+    with conn.pipeline() as p:
+        # 1-2. Users & Farm (gom 1 roundtrip)
+        user_cursors = [
             conn.execute(
-                "INSERT INTO actuator_states (device_id, last_action_at) VALUES (%s, %s)",
-                (device_ids[uid], now),
+                "INSERT INTO users (email, password_hash, full_name, role, created_at) VALUES (%s, %s, %s, %s, %s) RETURNING id",
+                (email, hash_password(password), full_name, role, now),
+            )
+            for email, password, full_name, role in [
+                ("admin@smartfarm.vn", "admin123", "Quản Trị Viên (Owner)", "ADMIN"),
+                ("operator@smartfarm.vn", "operator123", "Trần Kỹ Thuật (Operator)", "OPERATOR"),
+            ]
+        ]
+        farm_cur = conn.execute(
+            "INSERT INTO farms (name, location, total_area, created_at) VALUES (%s, %s, %s, %s) RETURNING id",
+            (farm_name, "Phường 7, TP. Đà Lạt, Lâm Đồng", 5000.0, now),
+        )
+        p.sync()
+        admin_id = user_cursors[0].fetchone()["id"]
+        farm_id = farm_cur.fetchone()["id"]
+
+        # 3. Zones (gom 1 roundtrip)
+        zone_cursors = [
+            conn.execute(
+                "INSERT INTO zones (farm_id, name, crop_type, area_m2, description, created_at) VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                (farm_id, name, crop, area, desc, now),
+            )
+            for name, crop, area, desc in zones_spec
+        ]
+        p.sync()
+        zone_ids = [c.fetchone()["id"] for c in zone_cursors]
+        zone1 = zone_ids[0]
+
+        # 4. Devices: Zone 1 gắn phần cứng thật (PoC), các Zone còn lại giả lập (gom 1 roundtrip)
+        devices = [
+            ("DHT20-Z1-01", "Cảm biến Vi khí hậu Z1", "SENSOR", ["TEMP", "HUMI"], zone1, False),
+            ("SOIL-Z1-01", "Cảm biến Độ ẩm đất Z1", "SENSOR", ["SOIL"], zone1, False),
+            ("LIGHT-Z1-01", "Cảm biến Ánh sáng Z1", "SENSOR", ["LIGHT"], zone1, False),
+            ("PUMP-Z1-01", "Máy bơm tưới đất Z1", "ACTUATOR", ["PUMP"], zone1, False),
+            ("VALVE-Z1-01", "Van điện từ luống Z1", "ACTUATOR", ["VALVE"], zone1, True),
+            ("LED-Z1-01", "Đèn chiếu sáng xua côn trùng Z1", "ACTUATOR", ["LED"], zone1, False),
+        ]
+        for i, zid in enumerate(zone_ids[1:], start=2):
+            devices += [
+                (f"DHT20-Z{i}-01", f"Cảm biến Vi khí hậu Z{i}", "SENSOR", ["TEMP", "HUMI"], zid, True),
+                (f"SOIL-Z{i}-01", f"Cảm biến Độ ẩm đất Z{i}", "SENSOR", ["SOIL"], zid, True),
+                (f"LIGHT-Z{i}-01", f"Cảm biến Ánh sáng Z{i}", "SENSOR", ["LIGHT"], zid, True),
+                (f"PUMP-Z{i}-01", f"Máy bơm tưới đất Z{i}", "ACTUATOR", ["PUMP"], zid, True),
+                (f"LED-Z{i}-01", f"Đèn chiếu sáng Z{i}", "ACTUATOR", ["LED"], zid, True),
+            ]
+        device_cursors = [
+            (
+                uid,
+                conn.execute(
+                    "INSERT INTO devices (hardware_uid, name, type, metrics, zone_id, is_simulated, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                    (uid, name, dtype, Jsonb(metrics), zid, is_sim, now),
+                ),
+            )
+            for uid, name, dtype, metrics, zid, is_sim in devices
+        ]
+        p.sync()
+        device_ids = {uid: cur.fetchone()["id"] for uid, cur in device_cursors}
+
+        # 5-9. Actuator states, thresholds, schedules, telemetry, alert, audit logs (gom 1 roundtrip khi thoát pipeline)
+        for uid, _, dtype, _, _, _ in devices:
+            if dtype == "ACTUATOR":
+                conn.execute(
+                    "INSERT INTO actuator_states (device_id, last_action_at) VALUES (%s, %s)",
+                    (device_ids[uid], now),
+                )
+
+        for metric, wmin, wmax, dmin, dmax, auto_actions in [
+            ("TEMP", 18.0, 32.0, 15.0, 38.0, [{"trigger": "ABOVE_DANGER_MAX", "action": "ALERT"}]),
+            ("HUMI", 50.0, 85.0, 40.0, 95.0, []),
+            ("SOIL", 45.0, 75.0, 30.0, 85.0, [{"trigger": "BELOW_DANGER_MIN", "action": "ON", "target_metric": "PUMP"}]),
+            ("LIGHT", 25.0, 100.0, 10.0, 100.0, []),
+        ]:
+            conn.execute(
+                """
+                INSERT INTO thresholds (zone_id, metric, warning_min, warning_max, danger_min, danger_max, auto_actions)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (zone1, metric, wmin, wmax, dmin, dmax, Jsonb(auto_actions)),
             )
 
-    # 5. Thresholds for Zone 1
-    for metric, wmin, wmax, dmin, dmax, auto_actions in [
-        ("TEMP", 18.0, 32.0, 15.0, 38.0, [{"trigger": "ABOVE_DANGER_MAX", "action": "ALERT"}]),
-        ("HUMI", 50.0, 85.0, 40.0, 95.0, []),
-        ("SOIL", 45.0, 75.0, 30.0, 85.0, [{"trigger": "BELOW_DANGER_MIN", "action": "ON", "target_metric": "PUMP"}]),
-        ("LIGHT", 25.0, 100.0, 10.0, 100.0, []),
-    ]:
+        for start_time, minutes in [("06:00", 15), ("17:00", 20)]:
+            conn.execute(
+                "INSERT INTO schedules (device_id, start_time, duration_minutes, days_of_week) VALUES (%s, %s, %s, %s)",
+                (device_ids["PUMP-Z1-01"], start_time, minutes, Jsonb([1, 2, 3, 4, 5, 6, 7])),
+            )
+
+        base_time = now - datetime.timedelta(hours=24)
+        rows = []
+        for hour in range(25):
+            t = base_time + datetime.timedelta(hours=hour)
+            for uid, metric, value in [
+                ("DHT20-Z1-01", "TEMP", 22.0 + 5.0 * (hour % 12) / 12.0),
+                ("DHT20-Z1-01", "HUMI", 75.0 - 10.0 * (hour % 12) / 12.0),
+                ("SOIL-Z1-01", "SOIL", 58.0 + 4.0 * (hour % 6) / 6.0),
+                ("LIGHT-Z1-01", "LIGHT", 75.0 if 6 <= (hour % 24) <= 18 else 15.0),
+            ]:
+                rows.append((zone1, device_ids[uid], metric, round(value, 1), t))
+        with conn.cursor() as cursor:
+            cursor.executemany(
+                "INSERT INTO telemetry (zone_id, device_id, metric, value, recorded_at) VALUES (%s, %s, %s, %s, %s)",
+                rows,
+            )
+
         conn.execute(
-            """
-            INSERT INTO thresholds (zone_id, metric, warning_min, warning_max, danger_min, danger_max, auto_actions)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
-            """,
-            (zone1, metric, wmin, wmax, dmin, dmax, Jsonb(auto_actions)),
+            "INSERT INTO alerts (zone_id, device_id, metric, severity, message, created_at) VALUES (%s, %s, 'SOIL', 'WARNING', %s, %s)",
+            (zone1, device_ids["SOIL-Z1-01"], "Độ ẩm đất Khu A đang giảm dần về mức cảnh báo (42.5%)", now),
         )
 
-    # 6. Schedules for Zone 1
-    for start_time, minutes in [("06:00", 15), ("17:00", 20)]:
-        conn.execute(
-            "INSERT INTO schedules (device_id, start_time, duration_minutes, days_of_week) VALUES (%s, %s, %s, %s)",
-            (device_ids["PUMP-Z1-01"], start_time, minutes, Jsonb([1, 2, 3, 4, 5, 6, 7])),
-        )
-
-    # 7. Seed 24 hours of historical telemetry for Zone 1
-    base_time = now - datetime.timedelta(hours=24)
-    rows = []
-    for hour in range(25):
-        t = base_time + datetime.timedelta(hours=hour)
-        for uid, metric, value in [
-            ("DHT20-Z1-01", "TEMP", 22.0 + 5.0 * (hour % 12) / 12.0),
-            ("DHT20-Z1-01", "HUMI", 75.0 - 10.0 * (hour % 12) / 12.0),
-            ("SOIL-Z1-01", "SOIL", 58.0 + 4.0 * (hour % 6) / 6.0),
-            ("LIGHT-Z1-01", "LIGHT", 75.0 if 6 <= (hour % 24) <= 18 else 15.0),
+        for event_type, device_uid, device_name, action, details in [
+            ("DEVICE_CONTROL", "PUMP-Z1-01", "Máy bơm tưới đất Z1", "Bật máy bơm thủ công", "Chạy tưới bù ẩm 15 phút"),
+            ("CONFIG_CHANGE", None, None, "Cập nhật ngưỡng an toàn", "Đặt ngưỡng độ ẩm đất an toàn 45% - 75%"),
         ]:
-            rows.append((zone1, device_ids[uid], metric, round(value, 1), t))
-    with conn.cursor() as cursor:
-        cursor.executemany(
-            "INSERT INTO telemetry (zone_id, device_id, metric, value, recorded_at) VALUES (%s, %s, %s, %s, %s)",
-            rows,
-        )
-
-    # 8. Sample Alert
-    conn.execute(
-        "INSERT INTO alerts (zone_id, device_id, metric, severity, message, created_at) VALUES (%s, %s, 'SOIL', 'WARNING', %s, %s)",
-        (zone1, device_ids["SOIL-Z1-01"], "Độ ẩm đất Khu A đang giảm dần về mức cảnh báo (42.5%)", now),
-    )
-
-    # 9. Sample Audit Logs
-    for event_type, device_uid, device_name, action, details in [
-        ("DEVICE_CONTROL", "PUMP-Z1-01", "Máy bơm tưới đất Z1", "Bật máy bơm thủ công", "Chạy tưới bù ẩm 15 phút"),
-        ("CONFIG_CHANGE", None, None, "Cập nhật ngưỡng an toàn", "Đặt ngưỡng độ ẩm đất an toàn 45% - 75%"),
-    ]:
-        conn.execute(
-            """
-            INSERT INTO audit_logs (timestamp, user_id, user_name, role, event_type, farm_id, zone_id, device_id,
-                                    farm_name, zone_name, device_name, action, details, ip_address)
-            VALUES (%s, %s, 'Quản Trị Viên (Admin)', 'ADMIN', %s, %s, %s, %s, %s, 'Khu A - Dâu tây', %s, %s, %s, '127.0.0.1')
-            """,
-            (now, admin_id, event_type, farm_id, zone1, device_ids.get(device_uid), farm_name, device_name, action, details),
-        )
+            conn.execute(
+                """
+                INSERT INTO audit_logs (timestamp, user_id, user_name, role, event_type, farm_id, zone_id, device_id,
+                                        farm_name, zone_name, device_name, action, details, ip_address)
+                VALUES (%s, %s, 'Quản Trị Viên (Admin)', 'ADMIN', %s, %s, %s, %s, %s, 'Khu A - Dâu tây', %s, %s, %s, '127.0.0.1')
+                """,
+                (now, admin_id, event_type, farm_id, zone1, device_ids.get(device_uid), farm_name, device_name, action, details),
+            )
 
 
 def log_audit(user_id: Optional[int], user_name: str, role: str, event_type: str,
