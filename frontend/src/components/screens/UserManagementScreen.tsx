@@ -1,12 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, updateUser, updateUserStatus } from '../../lib/api';
+import { useFarmStore } from '../../store/useFarmStore';
 import { Farm, User } from '../../types';
-import { Users, UserPlus, MapPin, X } from 'lucide-react';
+import { Users, UserPlus, MapPin, X, Pencil, Lock, Unlock } from 'lucide-react';
 import { toast } from 'sonner';
 import { Select } from '../ui/Select';
+import { Tooltip } from '../ui/Tooltip';
+
+type ManagedUser = User & { is_active?: number | boolean; created_at?: string };
 
 export const UserManagementScreen: React.FC = () => {
-  const [users, setUsers] = useState<User[]>([]);
+  const currentUser = useFarmStore((s) => s.user);
+  const [users, setUsers] = useState<ManagedUser[]>([]);
   const [farms, setFarms] = useState<Farm[]>([]);
   const [userFarms, setUserFarms] = useState<Record<string, number[]>>({});
   const [email, setEmail] = useState('');
@@ -16,14 +21,16 @@ export const UserManagementScreen: React.FC = () => {
   const [assignedFarmIds, setAssignedFarmIds] = useState<number[]>([]);
   const [loading, setLoading] = useState(false);
 
-  const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [editingUser, setEditingUser] = useState<ManagedUser | null>(null);
+  const [editingFullName, setEditingFullName] = useState('');
+  const [editingRole, setEditingRole] = useState<'ADMIN' | 'OPERATOR'>('OPERATOR');
   const [editingFarmIds, setEditingFarmIds] = useState<number[]>([]);
-  const [savingFarms, setSavingFarms] = useState(false);
+  const [savingUser, setSavingUser] = useState(false);
 
   const fetchData = async () => {
     try {
       const [usersRes, farmsRes, mappingRes] = await Promise.all([
-        apiFetch<{ data: User[] }>('/users'),
+        apiFetch<{ data: ManagedUser[] }>('/users'),
         apiFetch<{ data: Farm[] }>('/farms'),
         apiFetch<{ data: Record<string, number[]> }>('/users/farms'),
       ]);
@@ -38,6 +45,15 @@ export const UserManagementScreen: React.FC = () => {
   useEffect(() => {
     fetchData();
   }, []);
+
+  useEffect(() => {
+    if (!editingUser) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEditingUser(null);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [editingUser]);
 
   const toggleFarmId = (list: number[], id: number) =>
     list.includes(id) ? list.filter((x) => x !== id) : [...list, id];
@@ -69,26 +85,44 @@ export const UserManagementScreen: React.FC = () => {
     }
   };
 
-  const openFarmEditor = (target: User) => {
+  const openUserEditor = (target: ManagedUser) => {
     setEditingUser(target);
+    setEditingFullName(target.full_name);
+    setEditingRole(target.role);
     setEditingFarmIds(userFarms[String(target.id)] || []);
   };
 
-  const handleSaveFarms = async () => {
+  const handleSaveUser = async (e: React.FormEvent) => {
+    e.preventDefault();
     if (!editingUser) return;
-    setSavingFarms(true);
+    setSavingUser(true);
     try {
-      await apiFetch(`/users/${editingUser.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ assigned_farm_ids: editingFarmIds }),
+      await updateUser(editingUser.id, {
+        full_name: editingFullName.trim(),
+        role: editingUser.id === currentUser?.id ? undefined : editingRole,
+        assigned_farm_ids: editingRole === 'OPERATOR' ? editingFarmIds : [],
       });
-      toast.success('Đã cập nhật nông trại phân công');
+      toast.success('Đã cập nhật thông tin người dùng');
       setEditingUser(null);
       fetchData();
     } catch (err: any) {
-      toast.error(err.message || 'Lỗi cập nhật phân công nông trại');
+      toast.error(err.message || 'Lỗi cập nhật người dùng');
     } finally {
-      setSavingFarms(false);
+      setSavingUser(false);
+    }
+  };
+
+  const handleToggleUserStatus = async (target: ManagedUser) => {
+    const isActive = target.is_active === undefined ? true : Boolean(target.is_active);
+    if (isActive && !window.confirm(`Khóa tài khoản "${target.full_name}" (${target.email})? Mọi phiên đăng nhập đang hoạt động sẽ bị thu hồi.`)) {
+      return;
+    }
+    try {
+      await updateUserStatus(target.id, !isActive);
+      toast.success(isActive ? 'Đã khóa tài khoản và thu hồi phiên đăng nhập' : 'Đã mở khóa tài khoản');
+      fetchData();
+    } catch (err: any) {
+      toast.error(err.message || 'Lỗi đổi trạng thái tài khoản');
     }
   };
 
@@ -213,11 +247,14 @@ export const UserManagementScreen: React.FC = () => {
               <th className="py-3 px-4">Vai trò (Role)</th>
               <th className="py-3 px-4">Nông trại được phân công</th>
               <th className="py-3 px-4">Trạng thái</th>
+              <th className="py-3 px-4 text-right">Thao tác</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60">
             {users.map((u) => {
               const ids = userFarms[String(u.id)] || [];
+              const isActive = u.is_active === undefined ? true : Boolean(u.is_active);
+              const isSelf = u.id === currentUser?.id;
               return (
                 <tr key={u.id} className="hover:bg-slate-800/30">
                   <td className="py-3 px-4 font-semibold text-slate-200">{u.full_name}</td>
@@ -252,21 +289,75 @@ export const UserManagementScreen: React.FC = () => {
                             </span>
                           ))
                         )}
-                        <button
-                          type="button"
-                          onClick={() => openFarmEditor(u)}
-                          className="px-2 py-0.5 rounded text-[10px] font-semibold text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/10 transition"
+                        <Tooltip
+                          title="Gán nông trại"
+                          description="Mở hộp thoại chỉnh sửa các nông trại Operator này được phép quản lý."
                         >
-                          Gán Farm
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => openUserEditor(u)}
+                            className="px-2 py-0.5 rounded text-[10px] font-semibold text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/10 transition"
+                          >
+                            Gán Farm
+                          </button>
+                        </Tooltip>
                       </div>
                     )}
                   </td>
                   <td className="py-3 px-4">
-                    <span className="text-emerald-400 font-medium text-[11px] flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                      Đang hoạt động
+                    <span
+                      className={`font-medium text-[11px] flex items-center gap-1.5 ${
+                        isActive ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-400' : 'bg-rose-400'}`}
+                      />
+                      {isActive ? 'Đang hoạt động' : 'Đã khóa'}
                     </span>
+                  </td>
+                  <td className="py-3 px-4">
+                    <div className="flex items-center justify-end gap-1">
+                      <Tooltip
+                        title="Sửa tài khoản"
+                        description="Chỉnh sửa họ tên, vai trò và nông trại phân công của tài khoản này."
+                        placement="left"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => openUserEditor(u)}
+                          aria-label={`Sửa tài khoản ${u.email}`}
+                          className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-emerald-400 hover:bg-slate-800 transition"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      </Tooltip>
+                      <Tooltip
+                        title={isSelf ? 'Không thể tự khóa' : isActive ? 'Khóa tài khoản' : 'Mở khóa tài khoản'}
+                        description={
+                          isSelf
+                            ? 'Hệ thống chặn tự khóa tài khoản đang đăng nhập để tránh mất quyền quản trị.'
+                            : isActive
+                            ? 'Vô hiệu hóa tài khoản và thu hồi ngay toàn bộ phiên đăng nhập đang mở.'
+                            : 'Kích hoạt lại tài khoản để người dùng có thể đăng nhập trở lại.'
+                        }
+                        placement="left"
+                      >
+                        <button
+                          type="button"
+                          disabled={isSelf}
+                          onClick={() => handleToggleUserStatus(u)}
+                          aria-label={isActive ? `Khóa tài khoản ${u.email}` : `Mở khóa tài khoản ${u.email}`}
+                          className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                            isActive
+                              ? 'text-slate-400 hover:text-rose-400 hover:bg-rose-500/10'
+                              : 'text-emerald-400 hover:bg-emerald-500/10'
+                          }`}
+                        >
+                          {isActive ? <Lock className="w-4 h-4" /> : <Unlock className="w-4 h-4" />}
+                        </button>
+                      </Tooltip>
+                    </div>
                   </td>
                 </tr>
               );
@@ -275,58 +366,99 @@ export const UserManagementScreen: React.FC = () => {
         </table>
       </div>
 
-      {/* Modal gán Farm cho Operator */}
+      {/* Modal sửa thông tin & gán Farm */}
       {editingUser && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="assign-farm-modal-title"
+          aria-labelledby="edit-user-modal-title"
           onClick={() => setEditingUser(null)}
         >
-          <div
+          <form
+            onSubmit={handleSaveUser}
             className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <div>
-                <h3 id="assign-farm-modal-title" className="text-sm font-bold text-slate-100">
-                  Gán nông trại cho Operator
+                <h3 id="edit-user-modal-title" className="text-sm font-bold text-slate-100">
+                  Cập nhật tài khoản
                 </h3>
-                <p className="text-xs text-slate-400 mt-0.5">{editingUser.full_name} ({editingUser.email})</p>
+                <p className="text-xs text-slate-400 mt-0.5">{editingUser.email}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setEditingUser(null)}
-                aria-label="Đóng hộp thoại gán nông trại"
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <Tooltip title="Đóng hộp thoại" description="Hủy thay đổi và đóng cửa sổ." placement="left">
+                <button
+                  type="button"
+                  onClick={() => setEditingUser(null)}
+                  aria-label="Đóng hộp thoại sửa tài khoản"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </Tooltip>
             </div>
 
-            <div className="space-y-2 max-h-60 overflow-y-auto">
-              {farms.map((farm) => {
-                const selected = editingFarmIds.includes(farm.id);
-                return (
-                  <button
-                    key={farm.id}
-                    type="button"
-                    onClick={() => setEditingFarmIds((prev) => toggleFarmId(prev, farm.id))}
-                    aria-pressed={selected}
-                    className={`w-full text-left px-3 py-2.5 rounded-xl border text-xs flex items-center justify-between transition ${
-                      selected
-                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                        : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
-                    }`}
-                  >
-                    <span className="font-medium truncate">{farm.name}</span>
-                    <span className="text-[10px] font-mono ml-2">
-                      {selected ? 'Đã gán' : 'Chưa gán'}
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Họ và Tên</label>
+                <input
+                  type="text"
+                  required
+                  value={editingFullName}
+                  onChange={(e) => setEditingFullName(e.target.value)}
+                  className="w-full min-h-[38px] bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-200"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Vai trò (Role)</label>
+                {editingUser.id === currentUser?.id ? (
+                  <div className="px-3 py-2 rounded-lg bg-slate-800/60 border border-slate-700 text-xs text-slate-300">
+                    {editingRole} (Không thể tự hạ quyền tài khoản đang đăng nhập)
+                  </div>
+                ) : (
+                  <Select<'OPERATOR' | 'ADMIN'>
+                    value={editingRole}
+                    onChange={(val) => setEditingRole(val)}
+                    ariaLabel="Chọn vai trò khi sửa người dùng"
+                    buttonClassName="min-h-[38px] rounded-lg text-xs py-1.5"
+                    options={[
+                      { value: 'OPERATOR', label: 'OPERATOR (Vận hành)' },
+                      { value: 'ADMIN', label: 'ADMIN (Quản trị viên)' },
+                    ]}
+                  />
+                )}
+              </div>
+
+              {editingRole === 'OPERATOR' && (
+                <div>
+                  <span className="block text-[11px] text-slate-400 mb-1.5">Nông trại phân công</span>
+                  <div className="space-y-2 max-h-52 overflow-y-auto">
+                    {farms.map((farm) => {
+                      const selected = editingFarmIds.includes(farm.id);
+                      return (
+                        <button
+                          key={farm.id}
+                          type="button"
+                          onClick={() => setEditingFarmIds((prev) => toggleFarmId(prev, farm.id))}
+                          aria-pressed={selected}
+                          className={`w-full text-left px-3 py-2.5 rounded-xl border text-xs flex items-center justify-between transition ${
+                            selected
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                              : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                          }`}
+                        >
+                          <span className="font-medium truncate">{farm.name}</span>
+                          <span className="text-[10px] font-mono ml-2">
+                            {selected ? 'Đã gán' : 'Chưa gán'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
@@ -338,15 +470,14 @@ export const UserManagementScreen: React.FC = () => {
                 Hủy
               </button>
               <button
-                type="button"
-                disabled={savingFarms}
-                onClick={handleSaveFarms}
+                type="submit"
+                disabled={savingUser}
                 className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 transition"
               >
-                {savingFarms ? 'Đang lưu...' : 'Lưu phân công'}
+                {savingUser ? 'Đang lưu...' : 'Lưu thay đổi'}
               </button>
             </div>
-          </div>
+          </form>
         </div>
       )}
     </div>

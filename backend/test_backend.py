@@ -174,7 +174,6 @@ def test_FR_BE_09_rbac_operator_cannot_create_user():
     assert res.status_code == 403
 
 
-@pytest.mark.xfail(strict=True, reason="CHUA LAM FR-BE-10: chua co route DELETE zone")
 def test_FR_BE_10_rbac_operator_cannot_delete_zone():
     res_login = client.post("/api/v1/auth/login", json={"email": "operator@smartfarm.vn", "password": "operator123"})
     token = res_login.json()["data"]["access_token"]
@@ -933,3 +932,334 @@ def test_NFR_02_audit_log_immutable_api_and_db_trigger():
     with transaction() as conn:
         after = conn.execute("SELECT id, action FROM audit_logs ORDER BY id").fetchall()
     assert after == before
+
+
+# ==========================================
+# 5. Task 1.5 Admin CRUD (FR-BE-04, FR-BE-09, FR-BE-10, FR-BE-11)
+# ==========================================
+def test_FR_BE_09_user_status_lock_unlock_and_self_lock_guard():
+    admin = _login_with_ip("admin@smartfarm.vn", "admin123", "203.0.113.60")
+    op = _login_with_ip("operator@smartfarm.vn", "operator123", "203.0.113.61")
+
+    with transaction() as conn:
+        admin_id = conn.execute("SELECT id FROM users WHERE email = 'admin@smartfarm.vn'").fetchone()["id"]
+        op_id = conn.execute("SELECT id FROM users WHERE email = 'operator@smartfarm.vn'").fetchone()["id"]
+
+    # Operator không có quyền khóa/mở khóa (403)
+    assert client.patch(f"/api/v1/users/{admin_id}/status", json={"is_active": False}, headers=op).status_code == 403
+    # Tự khóa bản thân (409) & tự hạ quyền (409)
+    assert client.patch(f"/api/v1/users/{admin_id}/status", json={"is_active": False}, headers=admin).status_code == 409
+    assert client.put(f"/api/v1/users/{admin_id}", json={"role": "OPERATOR"}, headers=admin).status_code == 409
+    # Không tồn tại (404)
+    assert client.patch("/api/v1/users/99999/status", json={"is_active": False}, headers=admin).status_code == 404
+
+    # Khóa Operator -> thu hồi session cũ (401), chặn đăng nhập mới (403), GET /users is_active=0
+    lock_res = client.patch(f"/api/v1/users/{op_id}/status", json={"is_active": False}, headers=admin)
+    assert lock_res.status_code == 200
+    assert lock_res.json()["data"]["is_active"] == 0
+    assert client.get("/api/v1/auth/me", headers=op).status_code == 401
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "operator@smartfarm.vn", "password": "operator123"},
+            headers={"X-Forwarded-For": "203.0.113.62"},
+        ).status_code
+        == 403
+    )
+    users_data = client.get("/api/v1/users", headers=admin).json()["data"]
+    assert next(u for u in users_data if u["id"] == op_id)["is_active"] == 0
+
+    # Mở khóa Operator -> đăng nhập lại thành công
+    unlock_res = client.patch(f"/api/v1/users/{op_id}/status", json={"is_active": True}, headers=admin)
+    assert unlock_res.status_code == 200
+    assert unlock_res.json()["data"]["is_active"] == 1
+    assert (
+        client.post(
+            "/api/v1/auth/login",
+            json={"email": "operator@smartfarm.vn", "password": "operator123"},
+            headers={"X-Forwarded-For": "203.0.113.63"},
+        ).status_code
+        == 200
+    )
+
+    with transaction() as conn:
+        logs = conn.execute(
+            "SELECT * FROM audit_logs WHERE event_type = 'USER_MANAGEMENT' AND action LIKE %s ORDER BY id",
+            (f"%#{op_id}",),
+        ).fetchall()
+    assert len(logs) >= 2
+    assert logs[-2]["old_value"]["is_active"] is True and logs[-2]["new_value"]["is_active"] is False
+    assert "->" in logs[-2]["details"]
+    assert logs[-1]["old_value"]["is_active"] is False and logs[-1]["new_value"]["is_active"] is True
+    assert "->" in logs[-1]["details"]
+
+
+def test_FR_BE_10_farm_update_delete_conflict_and_soft_delete():
+    admin = _login_with_ip("admin@smartfarm.vn", "admin123", "203.0.113.70")
+    op = _login_with_ip("operator@smartfarm.vn", "operator123", "203.0.113.71")
+
+    farm_id = client.post(
+        "/api/v1/farms",
+        json={"name": "Farm CRUD", "location": "Lâm Đồng", "total_area": 1000.0},
+        headers=admin,
+    ).json()["data"]["id"]
+    with transaction() as conn:
+        op_id = conn.execute("SELECT id FROM users WHERE email = 'operator@smartfarm.vn'").fetchone()["id"]
+        conn.execute("INSERT INTO user_farms (user_id, farm_id) VALUES (%s, %s)", (op_id, farm_id))
+    zone_id = client.post(
+        f"/api/v1/farms/{farm_id}/zones",
+        json={"name": "Zone Temp", "crop_type": "Cải", "area_m2": 100.0},
+        headers=admin,
+    ).json()["data"]["id"]
+
+    # RBAC (403) & 404
+    assert client.put(f"/api/v1/farms/{farm_id}", json={"name": "Hack"}, headers=op).status_code == 403
+    assert client.delete(f"/api/v1/farms/{farm_id}", headers=op).status_code == 403
+    assert client.put("/api/v1/farms/99999", json={"name": "X"}, headers=admin).status_code == 404
+    assert client.delete("/api/v1/farms/99999", headers=admin).status_code == 404
+
+    # PUT farm happy path
+    upd = client.put(
+        f"/api/v1/farms/{farm_id}",
+        json={"name": "Farm CRUD Updated", "location": "Đà Lạt", "total_area": 1500.0},
+        headers=admin,
+    )
+    assert upd.status_code == 200
+    assert upd.json()["data"]["name"] == "Farm CRUD Updated"
+    assert upd.json()["data"]["total_area"] == 1500.0
+
+    # DELETE farm khi còn zone active -> 409
+    assert client.delete(f"/api/v1/farms/{farm_id}", headers=admin).status_code == 409
+
+    # Xóa zone trước -> DELETE farm soft-delete thành công
+    assert client.delete(f"/api/v1/zones/{zone_id}", headers=admin).status_code == 200
+    del_res = client.delete(f"/api/v1/farms/{farm_id}", headers=admin)
+    assert del_res.status_code == 200
+
+    # Ẩn khỏi GET /farms, lặp lại PUT/DELETE -> 404, DB giữ is_active=FALSE và dọn user_farms
+    farms = client.get("/api/v1/farms", headers=admin).json()["data"]
+    assert all(f["id"] != farm_id for f in farms)
+    assert client.put(f"/api/v1/farms/{farm_id}", json={"name": "Ghost"}, headers=admin).status_code == 404
+    assert client.delete(f"/api/v1/farms/{farm_id}", headers=admin).status_code == 404
+
+    with transaction() as conn:
+        db_farm = conn.execute("SELECT is_active FROM farms WHERE id = %s", (farm_id,)).fetchone()
+        uf_cnt = conn.execute("SELECT COUNT(*) FROM user_farms WHERE farm_id = %s", (farm_id,)).fetchone()[0]
+        upd_log = conn.execute(
+            "SELECT * FROM audit_logs WHERE farm_id = %s AND action = %s ORDER BY id DESC LIMIT 1",
+            (farm_id, f"Cập nhật nông trại #{farm_id}"),
+        ).fetchone()
+        del_log = conn.execute(
+            "SELECT * FROM audit_logs WHERE farm_id = %s AND action = %s ORDER BY id DESC LIMIT 1",
+            (farm_id, f"Xóa nông trại #{farm_id}"),
+        ).fetchone()
+    assert db_farm["is_active"] is False
+    assert uf_cnt == 0
+    assert upd_log["old_value"]["name"] == "Farm CRUD" and upd_log["new_value"]["name"] == "Farm CRUD Updated"
+    assert "->" in upd_log["details"]
+    assert del_log["old_value"]["is_active"] is True and del_log["new_value"]["is_active"] is False
+    assert "->" in del_log["details"]
+
+
+def test_FR_BE_10_zone_update_delete_conflict_and_soft_delete():
+    admin = _login_with_ip("admin@smartfarm.vn", "admin123", "203.0.113.80")
+    op = _login_with_ip("operator@smartfarm.vn", "operator123", "203.0.113.81")
+
+    # Zone 1 đang có thiết bị/lịch trình -> 409
+    assert client.delete("/api/v1/zones/1", headers=admin).status_code == 409
+
+    zone_id = client.post(
+        "/api/v1/farms/1/zones",
+        json={"name": "Zone CRUD", "crop_type": "Xà lách", "area_m2": 200.0, "description": "Cũ"},
+        headers=admin,
+    ).json()["data"]["id"]
+    dev_id = client.post(
+        "/api/v1/devices",
+        json={"hardware_uid": f"ZDEL-{uuid.uuid4().hex[:6]}", "name": "Cảm biến tạm", "type": "SENSOR", "metrics": ["TEMP"], "zone_id": zone_id},
+        headers=admin,
+    ).json()["data"]["id"]
+    with transaction() as conn:
+        conn.execute(
+            "INSERT INTO telemetry (zone_id, device_id, metric, value) VALUES (%s, %s, 'TEMP', 25.5)",
+            (zone_id, dev_id),
+        )
+
+    # RBAC (403) & 404
+    assert client.put(f"/api/v1/zones/{zone_id}", json={"name": "Hack"}, headers=op).status_code == 403
+    assert client.put("/api/v1/zones/99999", json={"name": "X"}, headers=admin).status_code == 404
+    assert client.delete("/api/v1/zones/99999", headers=admin).status_code == 404
+
+    # PUT zone happy path
+    upd = client.put(
+        f"/api/v1/zones/{zone_id}",
+        json={"name": "Zone CRUD Mới", "crop_type": "Dâu", "area_m2": 250.0, "description": "Mới"},
+        headers=admin,
+    )
+    assert upd.status_code == 200
+    assert upd.json()["data"]["name"] == "Zone CRUD Mới"
+
+    # Còn device active -> 409
+    assert client.delete(f"/api/v1/zones/{zone_id}", headers=admin).status_code == 409
+
+    # Soft-delete device -> soft-delete zone thành công, giữ telemetry
+    assert client.delete(f"/api/v1/devices/{dev_id}", headers=admin).status_code == 200
+    assert client.delete(f"/api/v1/zones/{zone_id}", headers=admin).status_code == 200
+
+    zones = client.get("/api/v1/farms/1/zones", headers=admin).json()["data"]
+    assert all(z["id"] != zone_id for z in zones)
+    assert client.put(f"/api/v1/zones/{zone_id}", json={"name": "Ghost"}, headers=admin).status_code == 404
+    assert client.delete(f"/api/v1/zones/{zone_id}", headers=admin).status_code == 404
+
+    with transaction() as conn:
+        tel_cnt = conn.execute("SELECT COUNT(*) FROM telemetry WHERE zone_id = %s", (zone_id,)).fetchone()[0]
+        upd_log = conn.execute(
+            "SELECT * FROM audit_logs WHERE zone_id = %s AND action = %s ORDER BY id DESC LIMIT 1",
+            (zone_id, f"Cập nhật phân khu #{zone_id}"),
+        ).fetchone()
+        del_log = conn.execute(
+            "SELECT * FROM audit_logs WHERE zone_id = %s AND action = %s ORDER BY id DESC LIMIT 1",
+            (zone_id, f"Xóa phân khu #{zone_id}"),
+        ).fetchone()
+    assert tel_cnt == 1
+    assert upd_log["old_value"]["crop_type"] == "Xà lách" and upd_log["new_value"]["crop_type"] == "Dâu"
+    assert "->" in upd_log["details"]
+    assert del_log["old_value"]["is_active"] is True and del_log["new_value"]["is_active"] is False
+    assert "->" in del_log["details"]
+
+
+def test_FR_BE_11_device_update_move_zone_actuator_sync_and_delete():
+    admin = _login_with_ip("admin@smartfarm.vn", "admin123", "203.0.113.90")
+    op = _login_with_ip("operator@smartfarm.vn", "operator123", "203.0.113.91")
+
+    zone2_id = client.post(
+        "/api/v1/farms/1/zones",
+        json={"name": "Zone Đích", "crop_type": "Hoa", "area_m2": 150.0},
+        headers=admin,
+    ).json()["data"]["id"]
+    dev_id = client.post(
+        "/api/v1/devices",
+        json={"hardware_uid": f"CRUD-DEV-{uuid.uuid4().hex[:6]}", "name": "Sensor Gốc", "type": "SENSOR", "metrics": ["TEMP"], "zone_id": 1, "is_simulated": True},
+        headers=admin,
+    ).json()["data"]["id"]
+
+    # RBAC (403) & 404
+    assert client.put(f"/api/v1/devices/{dev_id}", json={"name": "Hack"}, headers=op).status_code == 403
+    assert client.delete(f"/api/v1/devices/{dev_id}", headers=op).status_code == 403
+    assert client.put("/api/v1/devices/99999", json={"name": "X"}, headers=admin).status_code == 404
+    assert client.delete("/api/v1/devices/99999", headers=admin).status_code == 404
+    assert client.put(f"/api/v1/devices/{dev_id}", json={"zone_id": 99999}, headers=admin).status_code == 404
+
+    # Chuyển zone, đổi tên, metrics, is_simulated, SENSOR -> ACTUATOR (tự tạo actuator_states)
+    upd = client.put(
+        f"/api/v1/devices/{dev_id}",
+        json={
+            "name": "Bơm Đã Chuyển",
+            "zone_id": zone2_id,
+            "type": "ACTUATOR",
+            "metrics": ["pump"],
+            "is_simulated": False,
+        },
+        headers=admin,
+    )
+    assert upd.status_code == 200
+    body = upd.json()["data"]
+    assert body["zone_id"] == zone2_id
+    assert body["type"] == "ACTUATOR"
+    assert body["metrics"] == ["PUMP"]
+    assert body["is_simulated"] == 0
+
+    acts = client.get(f"/api/v1/zones/{zone2_id}/actuators", headers=admin).json()["data"]
+    assert any(a["device_id"] == dev_id for a in acts)
+
+    # Tạo lịch active -> chặn DELETE (409) và chặn đổi ngược ACTUATOR -> SENSOR (409)
+    sched_id = client.post(
+        f"/api/v1/zones/{zone2_id}/schedules",
+        json={"device_id": dev_id, "start_time": "08:00", "duration_minutes": 10, "days_of_week": [1, 2], "is_active": True},
+        headers=admin,
+    ).json()["data"]["id"]
+    assert client.delete(f"/api/v1/devices/{dev_id}", headers=admin).status_code == 409
+    assert client.put(f"/api/v1/devices/{dev_id}", json={"type": "SENSOR"}, headers=admin).status_code == 409
+
+    # Xóa lịch + tạo telemetry & alert -> DELETE device soft-delete, giữ lịch sử
+    assert client.delete(f"/api/v1/schedules/{sched_id}", headers=admin).status_code == 200
+    with transaction() as conn:
+        conn.execute(
+            "INSERT INTO telemetry (zone_id, device_id, metric, value) VALUES (%s, %s, 'PUMP', 1.0)",
+            (zone2_id, dev_id),
+        )
+        alert_id = conn.execute(
+            "INSERT INTO alerts (zone_id, device_id, metric, severity, message) VALUES (%s, %s, 'PUMP', 'INFO', 'Giữ lịch sử') RETURNING id",
+            (zone2_id, dev_id),
+        ).fetchone()["id"]
+
+    assert client.delete(f"/api/v1/devices/{dev_id}", headers=admin).status_code == 200
+    assert all(d["id"] != dev_id for d in client.get("/api/v1/devices", headers=admin).json()["data"])
+    assert all(a["device_id"] != dev_id for a in client.get(f"/api/v1/zones/{zone2_id}/actuators", headers=admin).json()["data"])
+    assert client.post(f"/api/v1/devices/{dev_id}/control", json={"action": "ON"}, headers=admin).status_code == 404
+    assert client.delete(f"/api/v1/devices/{dev_id}", headers=admin).status_code == 404
+
+    with transaction() as conn:
+        tel_cnt = conn.execute("SELECT COUNT(*) FROM telemetry WHERE device_id = %s", (dev_id,)).fetchone()[0]
+        al_cnt = conn.execute("SELECT COUNT(*) FROM alerts WHERE id = %s", (alert_id,)).fetchone()[0]
+        upd_log = conn.execute(
+            "SELECT * FROM audit_logs WHERE device_id = %s AND action = %s ORDER BY id DESC LIMIT 1",
+            (dev_id, f"Cập nhật thiết bị #{dev_id}"),
+        ).fetchone()
+        del_log = conn.execute(
+            "SELECT * FROM audit_logs WHERE device_id = %s AND action = %s ORDER BY id DESC LIMIT 1",
+            (dev_id, f"Xóa thiết bị #{dev_id}"),
+        ).fetchone()
+    assert tel_cnt == 1 and al_cnt == 1
+    assert upd_log["zone_id"] == zone2_id and upd_log["old_value"]["zone_id"] == 1
+    assert "->" in upd_log["details"]
+    assert del_log["old_value"]["is_active"] is True and del_log["new_value"]["is_active"] is False
+    assert "->" in del_log["details"]
+
+
+def test_FR_BE_04_schedule_update_and_delete_404():
+    admin = _login_with_ip("admin@smartfarm.vn", "admin123", "203.0.113.100")
+    op = _login_with_ip("operator@smartfarm.vn", "operator123", "203.0.113.101")
+
+    sched_id = client.post(
+        "/api/v1/zones/1/schedules",
+        json={"device_id": 4, "start_time": "06:30", "duration_minutes": 10, "days_of_week": [1, 3, 5], "is_active": True},
+        headers=admin,
+    ).json()["data"]["id"]
+
+    # RBAC (403), 404, 400 validation
+    assert client.put(f"/api/v1/schedules/{sched_id}", json={"duration_minutes": 20}, headers=op).status_code == 403
+    assert client.delete(f"/api/v1/schedules/{sched_id}", headers=op).status_code == 403
+    assert client.put("/api/v1/schedules/99999", json={"duration_minutes": 20}, headers=admin).status_code == 404
+    assert client.delete("/api/v1/schedules/99999", headers=admin).status_code == 404
+    assert client.put(f"/api/v1/schedules/{sched_id}", json={"duration_minutes": 0}, headers=admin).status_code == 400
+    assert client.put(f"/api/v1/schedules/{sched_id}", json={"days_of_week": [0, 8]}, headers=admin).status_code == 400
+
+    # PUT schedule happy path
+    upd = client.put(
+        f"/api/v1/schedules/{sched_id}",
+        json={"start_time": "18:45", "duration_minutes": 25, "days_of_week": [2, 4, 6], "is_active": False},
+        headers=admin,
+    )
+    assert upd.status_code == 200
+    assert upd.json()["data"]["start_time"] == "18:45"
+    assert upd.json()["data"]["is_active"] is False
+
+    listed = client.get("/api/v1/zones/1/schedules", headers=admin).json()["data"]
+    matched = next(s for s in listed if s["id"] == sched_id)
+    assert matched["start_time"] == "18:45"
+    assert matched["duration_minutes"] == 25
+    assert matched["days_of_week"] == [2, 4, 6]
+    assert matched["is_active"] is False
+
+    # DELETE lần 1 -> 200, lần 2 -> 404
+    assert client.delete(f"/api/v1/schedules/{sched_id}", headers=admin).status_code == 200
+    assert client.delete(f"/api/v1/schedules/{sched_id}", headers=admin).status_code == 404
+
+    with transaction() as conn:
+        upd_log = conn.execute(
+            "SELECT * FROM audit_logs WHERE action = %s ORDER BY id DESC LIMIT 1",
+            (f"Cập nhật lịch trình #{sched_id}",),
+        ).fetchone()
+    assert upd_log["farm_id"] == 1 and upd_log["zone_id"] == 1 and upd_log["device_id"] == 4
+    assert upd_log["old_value"]["start_time"] == "06:30" and upd_log["new_value"]["start_time"] == "18:45"
+    assert "->" in upd_log["details"]

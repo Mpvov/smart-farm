@@ -2,7 +2,7 @@
 
 | Mục | Nội dung |
 | :--- | :--- |
-| Trạng thái | Chưa làm |
+| Trạng thái | Đã xong |
 | PIC | `P` (Follow/Duyệt: `Q`) |
 | Phụ thuộc | [1.3](task-1-3-auth-rbac.md) (`P`) — cần RBAC bảo vệ endpoint quản trị |
 | Lịch dự kiến | `2026-12-30` → `2026-12-31` *(Bắt đầu → Mục tiêu xong)* |
@@ -23,10 +23,10 @@
 
 ## Cần làm
 
-- [ ] Đối chiếu `contracts/api.md` và `backend/main.py` để liệt kê chính xác thao tác Sửa/Xóa/Khóa đang thiếu ở 5 đối tượng.
-- [ ] Hiện thực các endpoint còn thiếu kèm xử lý ràng buộc toàn vẹn (khi Farm/Zone còn thiết bị hoặc lịch trình) và ghi Audit Log.
-- [ ] Bổ sung và nối nút Sửa/Xóa/Khóa/Chuyển Zone trên Frontend (`SCR-04`, `SCR-08`, `SCR-09`, `SCR-10`) vì các màn quản trị hiện mới có `GET`/`POST`.
-- [ ] Viết test bao phủ luồng thành công và các mã lỗi `403`, `404`, `409`; chạy `scripts/check.ps1` xanh.
+- [x] Đối chiếu `contracts/api.md` và `backend/main.py` để liệt kê chính xác thao tác Sửa/Xóa/Khóa đang thiếu ở 5 đối tượng.
+- [x] Hiện thực các endpoint còn thiếu kèm xử lý ràng buộc toàn vẹn (khi Farm/Zone còn thiết bị hoặc lịch trình) và ghi Audit Log.
+- [x] Bổ sung và nối nút Sửa/Xóa/Khóa/Chuyển Zone trên Frontend (`SCR-04`, `SCR-08`, `SCR-09`, `SCR-10`) vì các màn quản trị hiện mới có `GET`/`POST`.
+- [x] Viết test bao phủ luồng thành công và các mã lỗi `403`, `404`, `409`; chạy `scripts/check.ps1` xanh.
 
 ## Lưu ý
 
@@ -35,6 +35,6 @@
 
 ## Xong khi nào
 
-- [ ] Hoàn thành đủ mục **Cần làm** và **Đầu ra**.
-- [ ] Đạt tiêu chí kiểm chứng: `powershell -ExecutionPolicy Bypass -File scripts/check.ps1` trả về `OK` (exit `0`), cả 5 nhóm CRUD hoạt động đủ, không để dữ liệu mồ côi và thao tác được trực tiếp trên giao diện web (không chỉ qua API).
-- [ ] Đã cập nhật tài liệu liên quan (nếu đổi hành vi) và mở PR sạch để người follow nắm.
+- [x] Hoàn thành đủ mục **Cần làm** và **Đầu ra**.
+- [x] Đạt tiêu chí kiểm chứng: `powershell -ExecutionPolicy Bypass -File scripts/check.ps1` trả về `OK` (exit `0`), cả 5 nhóm CRUD hoạt động đủ, không để dữ liệu mồ côi và thao tác được trực tiếp trên giao diện web (không chỉ qua API).
+- [x] Đã cập nhật tài liệu liên quan (nếu đổi hành vi) và mở PR sạch để người follow nắm.

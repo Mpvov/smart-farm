@@ -89,3 +89,114 @@ export function subscribeZoneTelemetry(
     eventSource.close();
   };
 }
+
+// ==========================================
+// Admin CRUD API Helpers (Task 1.5)
+// ==========================================
+export function updateUser(
+  userId: number,
+  payload: { full_name?: string; role?: 'ADMIN' | 'OPERATOR'; assigned_farm_ids?: number[] }
+) {
+  return apiFetch<{ success: boolean; data: { id: number; assigned_farm_ids: number[] }; message?: string }>(
+    `/users/${userId}`,
+    { method: 'PUT', body: JSON.stringify(payload) }
+  );
+}
+
+export function updateUserStatus(userId: number, is_active: boolean) {
+  return apiFetch<{ success: boolean; data: { id: number; is_active: number }; message?: string }>(
+    `/users/${userId}/status`,
+    { method: 'PATCH', body: JSON.stringify({ is_active }) }
+  );
+}
+
+export function updateFarm(
+  farmId: number,
+  payload: { name?: string; location?: string; total_area?: number }
+) {
+  return apiFetch<{
+    success: boolean;
+    data: { id: number; name: string; location: string; total_area: number };
+    message?: string;
+  }>(`/farms/${farmId}`, { method: 'PUT', body: JSON.stringify(payload) });
+}
+
+export function deleteFarm(farmId: number) {
+  return apiFetch<{ success: boolean; message?: string }>(`/farms/${farmId}`, { method: 'DELETE' });
+}
+
+export function updateZone(
+  zoneId: number,
+  payload: { name?: string; crop_type?: string; area_m2?: number; description?: string }
+) {
+  return apiFetch<{
+    success: boolean;
+    data: { id: number; farm_id: number; name: string; crop_type: string; area_m2: number; description?: string };
+    message?: string;
+  }>(`/zones/${zoneId}`, { method: 'PUT', body: JSON.stringify(payload) });
+}
+
+export function deleteZone(zoneId: number) {
+  return apiFetch<{ success: boolean; message?: string }>(`/zones/${zoneId}`, { method: 'DELETE' });
+}
+
+export function updateDevice(
+  deviceId: number,
+  payload: {
+    name?: string;
+    type?: 'SENSOR' | 'ACTUATOR';
+    metrics?: string[];
+    zone_id?: number;
+    is_simulated?: boolean;
+    status?: 'ONLINE' | 'OFFLINE';
+  }
+) {
+  return apiFetch<{
+    success: boolean;
+    data: {
+      id: number;
+      hardware_uid: string;
+      name: string;
+      type: 'SENSOR' | 'ACTUATOR';
+      metrics: string[];
+      zone_id: number;
+      status: 'ONLINE' | 'OFFLINE';
+      is_simulated: number;
+    };
+    message?: string;
+  }>(`/devices/${deviceId}`, { method: 'PUT', body: JSON.stringify(payload) });
+}
+
+export function deleteDevice(deviceId: number) {
+  return apiFetch<{ success: boolean; message?: string }>(`/devices/${deviceId}`, { method: 'DELETE' });
+}
+
+export function updateSchedule(
+  scheduleId: number,
+  payload: {
+    device_id?: number;
+    start_time?: string;
+    duration_minutes?: number;
+    days_of_week?: number[];
+    is_active?: boolean;
+  }
+) {
+  return apiFetch<{
+    success: boolean;
+    data: {
+      id: number;
+      zone_id: number;
+      device_id: number;
+      device_name: string;
+      start_time: string;
+      duration_minutes: number;
+      days_of_week: number[];
+      is_active: boolean;
+    };
+    message?: string;
+  }>(`/schedules/${scheduleId}`, { method: 'PUT', body: JSON.stringify(payload) });
+}
+
+export function deleteSchedule(scheduleId: number) {
+  return apiFetch<{ success: boolean; message?: string }>(`/schedules/${scheduleId}`, { method: 'DELETE' });
+}

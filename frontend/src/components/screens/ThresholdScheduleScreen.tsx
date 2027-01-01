@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { useFarmStore } from '../../store/useFarmStore';
-import { apiFetch } from '../../lib/api';
+import { apiFetch, deleteSchedule, updateSchedule } from '../../lib/api';
 import { ActuatorItem, Schedule, Threshold } from '../../types';
 import { METRIC_META, MetricKey } from '../../config/dashboard';
-import { Sliders, Calendar, Plus, Trash2, Check } from 'lucide-react';
+import { Sliders, Calendar, Plus, Trash2, Check, Pencil, Power, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Select } from '../ui/Select';
 import { Tooltip } from '../ui/Tooltip';
@@ -47,6 +47,15 @@ export const ThresholdScheduleScreen: React.FC = () => {
   const [newDuration, setNewDuration] = useState<number>(15);
   const [newDays, setNewDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 7]);
 
+  // Edit schedule modal state
+  const [editingSchedule, setEditingSchedule] = useState<Schedule | null>(null);
+  const [editDevId, setEditDevId] = useState<number>(0);
+  const [editTime, setEditTime] = useState('07:00');
+  const [editDuration, setEditDuration] = useState<number>(15);
+  const [editDays, setEditDays] = useState<number[]>([1, 2, 3, 4, 5, 6, 7]);
+  const [editActive, setEditActive] = useState<boolean>(true);
+  const [savingSchedule, setSavingSchedule] = useState<boolean>(false);
+
   const loadData = async () => {
     if (!activeZoneId) return;
     try {
@@ -73,6 +82,15 @@ export const ThresholdScheduleScreen: React.FC = () => {
   useEffect(() => {
     loadData();
   }, [activeZoneId]);
+
+  useEffect(() => {
+    if (!editingSchedule) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEditingSchedule(null);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [editingSchedule]);
 
   const handleThresholdChange = (
     index: number,
@@ -189,11 +207,62 @@ export const ThresholdScheduleScreen: React.FC = () => {
 
   const handleDeleteSchedule = async (id: number) => {
     try {
-      await apiFetch(`/schedules/${id}`, { method: 'DELETE' });
+      await deleteSchedule(id);
       toast.success('Đã xóa lịch trình');
       loadData();
     } catch (err: any) {
       toast.error(err.message || 'Lỗi xóa lịch');
+    }
+  };
+
+  const openEditSchedule = (sc: Schedule) => {
+    setEditingSchedule(sc);
+    setEditDevId(sc.device_id);
+    setEditTime(sc.start_time.slice(0, 5));
+    setEditDuration(sc.duration_minutes);
+    setEditDays(sc.days_of_week.length > 0 ? [...sc.days_of_week] : [1, 2, 3, 4, 5, 6, 7]);
+    setEditActive(Boolean(sc.is_active));
+  };
+
+  const toggleEditDay = (dayId: number) => {
+    setEditDays((prev) => {
+      if (prev.includes(dayId)) {
+        if (prev.length === 1) return prev;
+        return prev.filter((d) => d !== dayId);
+      }
+      return [...prev, dayId].sort((a, b) => a - b);
+    });
+  };
+
+  const handleSaveSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSchedule) return;
+    setSavingSchedule(true);
+    try {
+      await updateSchedule(editingSchedule.id, {
+        device_id: Number(editDevId),
+        start_time: editTime,
+        duration_minutes: Number(editDuration),
+        days_of_week: [...editDays].sort((a, b) => a - b),
+        is_active: editActive,
+      });
+      toast.success('Đã cập nhật lịch trình');
+      setEditingSchedule(null);
+      loadData();
+    } catch (err: any) {
+      toast.error(err.message || 'Lỗi cập nhật lịch trình');
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
+
+  const handleToggleScheduleActive = async (sc: Schedule) => {
+    try {
+      await updateSchedule(sc.id, { is_active: !sc.is_active });
+      toast.success(sc.is_active ? 'Đã tạm dừng lịch trình' : 'Đã kích hoạt lại lịch trình');
+      loadData();
+    } catch (err: any) {
+      toast.error(err.message || 'Lỗi cập nhật trạng thái lịch trình');
     }
   };
 
@@ -458,26 +527,198 @@ export const ThresholdScheduleScreen: React.FC = () => {
                   <span className="px-2 py-0.5 rounded bg-slate-800 text-[11px] font-medium text-slate-300">
                     {formatDaysOfWeek(sc.days_of_week)}
                   </span>
-                </div>
-                <Tooltip
-                  title="Xóa lịch trình"
-                  description="Hủy lịch bật/tắt tự động này khỏi phân khu."
-                  placement="left"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteSchedule(sc.id)}
-                    aria-label="Xóa lịch trình"
-                    className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center text-slate-500 hover:text-rose-400 rounded-lg transition"
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                      sc.is_active
+                        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                        : 'bg-slate-800 text-slate-400 border-slate-700'
+                    }`}
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </Tooltip>
+                    {sc.is_active ? 'Đang bật' : 'Tạm dừng'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <Tooltip
+                    title={sc.is_active ? 'Tạm dừng lịch trình' : 'Bật lại lịch trình'}
+                    description={
+                      sc.is_active
+                        ? 'Ngừng chạy tự động lịch này nhưng vẫn giữ cấu hình để bật lại sau.'
+                        : 'Kích hoạt lại để lịch tự động chạy theo giờ đã đặt.'
+                    }
+                    placement="left"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleToggleScheduleActive(sc)}
+                      aria-label={sc.is_active ? 'Tạm dừng lịch trình' : 'Bật lại lịch trình'}
+                      className={`min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg transition ${
+                        sc.is_active
+                          ? 'text-emerald-400 hover:bg-emerald-500/10'
+                          : 'text-slate-400 hover:text-emerald-400 hover:bg-slate-800'
+                      }`}
+                    >
+                      <Power className="w-4 h-4" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip
+                    title="Sửa lịch trình"
+                    description="Mở hộp thoại để đổi thiết bị, giờ chạy, thời lượng, ngày lặp hoặc trạng thái."
+                    placement="left"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => openEditSchedule(sc)}
+                      aria-label="Sửa lịch trình"
+                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center text-slate-400 hover:text-emerald-400 hover:bg-slate-800 rounded-lg transition"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                  </Tooltip>
+                  <Tooltip
+                    title="Xóa lịch trình"
+                    description="Hủy lịch bật/tắt tự động này khỏi phân khu."
+                    placement="left"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteSchedule(sc.id)}
+                      aria-label="Xóa lịch trình"
+                      className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </Tooltip>
+                </div>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {/* Modal sửa lịch trình */}
+      {editingSchedule && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="edit-schedule-modal-title"
+          onClick={() => setEditingSchedule(null)}
+        >
+          <form
+            onSubmit={handleSaveSchedule}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 id="edit-schedule-modal-title" className="text-sm font-bold text-slate-100">
+                Sửa lịch trình #{editingSchedule.id}
+              </h3>
+              <Tooltip title="Đóng hộp thoại" description="Hủy thao tác sửa lịch trình hiện tại." placement="left">
+                <button
+                  type="button"
+                  onClick={() => setEditingSchedule(null)}
+                  aria-label="Đóng hộp thoại sửa lịch trình"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </Tooltip>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Thiết bị chấp hành</label>
+                <Select<number>
+                  value={editDevId}
+                  onChange={(val) => setEditDevId(Number(val))}
+                  ariaLabel="Chọn thiết bị khi sửa lịch"
+                  buttonClassName="min-h-[40px] rounded-lg text-xs py-1.5"
+                  options={actuatorOptions}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">Giờ bắt đầu</label>
+                  <input
+                    type="time"
+                    required
+                    value={editTime}
+                    onChange={(e) => setEditTime(e.target.value)}
+                    className="w-full min-h-[40px] bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-slate-400 mb-1">Thời lượng (phút)</label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    max={480}
+                    value={editDuration}
+                    onChange={(e) => setEditDuration(Number(e.target.value))}
+                    className="w-full min-h-[40px] bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 font-mono"
+                  />
+                </div>
+              </div>
+              <div>
+                <span className="block text-[11px] text-slate-400 mb-1.5">Ngày lặp lại</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {DAYS_OF_WEEK.map((d) => {
+                    const selected = editDays.includes(d.id);
+                    return (
+                      <button
+                        key={d.id}
+                        type="button"
+                        onClick={() => toggleEditDay(d.id)}
+                        aria-pressed={selected}
+                        className={`min-h-[36px] min-w-[36px] px-2 rounded-lg text-xs font-bold border transition ${
+                          selected
+                            ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40'
+                            : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'
+                        }`}
+                      >
+                        {d.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs text-slate-300">Trạng thái lịch trình</span>
+                <button
+                  type="button"
+                  onClick={() => setEditActive((prev) => !prev)}
+                  aria-pressed={editActive}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                    editActive
+                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40'
+                      : 'bg-slate-800 text-slate-400 border-slate-700'
+                  }`}
+                >
+                  {editActive ? 'Đang bật' : 'Tạm dừng'}
+                </button>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingSchedule(null)}
+                className="px-4 py-2 rounded-lg text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 transition"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                disabled={savingSchedule}
+                className="px-4 py-2 rounded-lg text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 transition"
+              >
+                {savingSchedule ? 'Đang lưu...' : 'Lưu thay đổi'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 };
