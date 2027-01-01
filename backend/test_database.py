@@ -17,8 +17,19 @@ def _count(table):
         return conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
 
 
+def _admin_headers():
+    res = client.post("/api/v1/auth/login", json={"email": "admin@smartfarm.vn", "password": "admin123"})
+    assert res.status_code == 200
+    return {"Authorization": f"Bearer {res.json()['data']['access_token']}"}
+
+
 def test_NFR_02_data_survives_restart():
-    created = client.post("/api/v1/farms", json={"name": "Farm giữ lại", "location": "Đà Lạt", "total_area": 100.0})
+    headers = _admin_headers()
+    created = client.post(
+        "/api/v1/farms",
+        json={"name": "Farm giữ lại", "location": "Đà Lạt", "total_area": 100.0},
+        headers=headers,
+    )
     assert created.status_code == 200
     before = {t: _count(t) for t in ("users", "farms", "devices", "telemetry", "audit_logs")}
 
@@ -26,7 +37,7 @@ def test_NFR_02_data_survives_restart():
     init_db()
 
     assert {t: _count(t) for t in before} == before
-    assert "Farm giữ lại" in [f["name"] for f in client.get("/api/v1/farms").json()["data"]]
+    assert "Farm giữ lại" in [f["name"] for f in client.get("/api/v1/farms", headers=headers).json()["data"]]
 
 
 @pytest.mark.parametrize("sql", ["UPDATE audit_logs SET action = 'x'", "DELETE FROM audit_logs", "TRUNCATE audit_logs"])
@@ -49,13 +60,15 @@ def test_NFR_02_audit_log_is_append_only(sql):
     ],
 )
 def test_invalid_data_returns_400_and_does_not_exhaust_pool(method, url, body):
+    headers = {**_admin_headers(), "X-Forwarded-For": "198.51.100.8"}
     # Lặp nhiều hơn số kết nối tối đa của pool: nếu lỗi làm rò kết nối thì các lần sau sẽ bị treo
     for _ in range(12):
-        assert client.request(method, url, json=body, headers={"X-Forwarded-For": "198.51.100.8"}).status_code == 400
-    assert client.get("/api/v1/farms").status_code == 200
+        assert client.request(method, url, json=body, headers=headers).status_code == 400
+    assert client.get("/api/v1/farms", headers=headers).status_code == 200
 
 
 def test_NFR_05_report_over_10000_records_under_2_seconds():
+    headers = _admin_headers()
     start = datetime.datetime.now(datetime.timezone.utc)
     with transaction() as conn:
         conn.execute(
@@ -66,7 +79,7 @@ def test_NFR_05_report_over_10000_records_under_2_seconds():
             (start,),
         )
     t0 = time.perf_counter()
-    res = client.get("/api/v1/reports/analytics?zone_id=1")
+    res = client.get("/api/v1/reports/analytics?zone_id=1", headers=headers)
     assert res.status_code == 200
     assert len(res.json()["data"]["series"]) == 24
     assert time.perf_counter() - t0 < 2.0

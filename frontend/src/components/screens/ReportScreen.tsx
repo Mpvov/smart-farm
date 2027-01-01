@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useFarmStore } from '../../store/useFarmStore';
-import { apiFetch } from '../../lib/api';
+import { apiDownload, apiFetch } from '../../lib/api';
 import { getChartThemeColors } from '../../config/dashboard';
 import ReactECharts from 'echarts-for-react';
 import { FileBarChart2, Download } from 'lucide-react';
@@ -19,9 +19,13 @@ export const ReportScreen: React.FC = () => {
       .catch((err) => console.error(err));
   }, [activeFarmId, activeZoneId]);
 
-  const handleExportCSV = () => {
-    window.open(`/api/v1/reports/export?format=csv&zone_id=${activeZoneId}`, '_blank');
-    toast.success('Đang tải tệp báo cáo tổng hợp CSV...');
+  const handleExportCSV = async () => {
+    try {
+      await apiDownload(`/reports/export?format=csv&zone_id=${activeZoneId}`, 'smartfarm_report.csv');
+      toast.success('Đã tải tệp báo cáo tổng hợp CSV');
+    } catch (err: any) {
+      toast.error(err.message || 'Lỗi xuất báo cáo CSV');
+    }
   };
 
   const chartColors = getChartThemeColors(theme);

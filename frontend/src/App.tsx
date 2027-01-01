@@ -1,10 +1,12 @@
 import React, { useEffect } from 'react';
 import { useFarmStore } from './store/useFarmStore';
+import { apiFetch } from './lib/api';
+import { User } from './types';
 import { canAccessScreen } from './config/navigation';
 import { Sidebar } from './components/layout/Sidebar';
 import { Header } from './components/layout/Header';
 import { MobileNav } from './components/layout/MobileNav';
-import { Toaster } from 'sonner';
+import { Toaster, toast } from 'sonner';
 
 // Screens
 import { LoginScreen } from './components/screens/LoginScreen';
@@ -19,11 +21,30 @@ import { FarmZoneScreen } from './components/screens/FarmZoneScreen';
 import { DeviceInventoryScreen } from './components/screens/DeviceInventoryScreen';
 
 export const App: React.FC = () => {
-  const { activeScreen, setActiveScreen, user, theme } = useFarmStore();
+  const { activeScreen, setActiveScreen, user, accessToken, setUser, clearAuth, theme } = useFarmStore();
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      if (!useFarmStore.getState().accessToken) return;
+      clearAuth();
+      toast.error('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại');
+    };
+    window.addEventListener('sf:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('sf:unauthorized', handleUnauthorized);
+  }, [clearAuth]);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    apiFetch<{ data: User }>('/auth/me')
+      .then((res) => setUser(res.data))
+      .catch(() => {
+        // 401 listener handles expired/revoked session
+      });
+  }, [accessToken, setUser]);
 
   useEffect(() => {
     if (user && !canAccessScreen(activeScreen, user.role)) {

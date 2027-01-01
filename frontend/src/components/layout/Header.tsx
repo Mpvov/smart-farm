@@ -18,6 +18,7 @@ import { getScreenMeta } from '../../config/navigation';
 import { Select } from '../ui/Select';
 import { Tooltip } from '../ui/Tooltip';
 import { GuideDrawer } from './GuideDrawer';
+import { ProfileModal } from './ProfileModal';
 
 export const Header: React.FC = () => {
   const {
@@ -38,6 +39,7 @@ export const Header: React.FC = () => {
   const [farms, setFarms] = useState<Farm[]>([]);
   const [zones, setZones] = useState<Zone[]>([]);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const profileRef = useRef<HTMLDivElement>(null);
 
@@ -48,9 +50,14 @@ export const Header: React.FC = () => {
 
   useEffect(() => {
     apiFetch<{ data: Farm[] }>('/farms')
-      .then((res) => setFarms(res.data))
+      .then((res) => {
+        setFarms(res.data);
+        if (res.data.length > 0 && !res.data.some((f) => f.id === activeFarmId)) {
+          setActiveFarmId(res.data[0].id);
+        }
+      })
       .catch((err) => console.error(err));
-  }, [activeScreen, activeFarmId]);
+  }, [activeScreen, activeFarmId, setActiveFarmId]);
 
   useEffect(() => {
     if (!activeFarmId) return;
@@ -251,6 +258,18 @@ export const Header: React.FC = () => {
                   role="menuitem"
                   onClick={() => {
                     setProfileOpen(false);
+                    setProfileModalOpen(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 rounded-lg transition"
+                >
+                  <UserCircle className="w-4 h-4 text-emerald-400" />
+                  <span>Hồ sơ cá nhân</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setProfileOpen(false);
                     logout();
                   }}
                   className="w-full flex items-center gap-2 px-2.5 py-2 text-xs font-medium text-rose-400 hover:bg-rose-500/10 rounded-lg transition"
@@ -272,6 +291,7 @@ export const Header: React.FC = () => {
       )}
     </header>
       <GuideDrawer open={guideOpen} onClose={() => setGuideOpen(false)} />
+      <ProfileModal open={profileModalOpen} onClose={() => setProfileModalOpen(false)} />
     </>
   );
 };
