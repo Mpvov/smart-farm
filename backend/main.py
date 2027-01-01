@@ -153,16 +153,33 @@ class UserUpdateRequest(BaseModel):
     assigned_farm_ids: Optional[List[int]] = None
 
 
+class UserStatusUpdateRequest(BaseModel):
+    is_active: bool
+
+
 class FarmCreateRequest(BaseModel):
     name: str
     location: str
     total_area: float
 
 
+class FarmUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    location: Optional[str] = None
+    total_area: Optional[float] = None
+
+
 class ZoneCreateRequest(BaseModel):
     name: str
     crop_type: str
     area_m2: float
+    description: Optional[str] = None
+
+
+class ZoneUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    crop_type: Optional[str] = None
+    area_m2: Optional[float] = None
     description: Optional[str] = None
 
 
@@ -173,6 +190,23 @@ class DeviceCreateRequest(BaseModel):
     metrics: List[str]
     zone_id: int
     is_simulated: bool = True
+
+
+class DeviceUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    type: Optional[str] = None
+    metrics: Optional[List[str]] = None
+    zone_id: Optional[int] = None
+    is_simulated: Optional[bool] = None
+    status: Optional[str] = None
+
+
+class ScheduleUpdateRequest(BaseModel):
+    device_id: Optional[int] = None
+    start_time: Optional[str] = None
+    duration_minutes: Optional[int] = None
+    days_of_week: Optional[List[int]] = None
+    is_active: Optional[bool] = None
 
 
 # ==========================================
@@ -265,7 +299,15 @@ def _assert_farm_access(conn, user: dict, farm_id: int) -> None:
 
 
 def _assert_zone_access(conn, user: dict, zone_id: int) -> int:
-    zone = conn.execute("SELECT farm_id FROM zones WHERE id = %s", (zone_id,)).fetchone()
+    zone = conn.execute(
+        """
+        SELECT z.farm_id
+        FROM zones z
+        JOIN farms f ON f.id = z.farm_id
+        WHERE z.id = %s AND z.is_active = TRUE AND f.is_active = TRUE
+        """,
+        (zone_id,),
+    ).fetchone()
     if not zone:
         raise HTTPException(status_code=404, detail="Zone không tồn tại")
     _assert_farm_access(conn, user, zone["farm_id"])
@@ -280,7 +322,7 @@ def _assert_device_access(conn, user: dict, device_id: int):
         FROM devices d
         JOIN zones z ON z.id = d.zone_id
         JOIN farms f ON f.id = z.farm_id
-        WHERE d.id = %s
+        WHERE d.id = %s AND d.is_active = TRUE AND z.is_active = TRUE AND f.is_active = TRUE
         """,
         (device_id,),
     ).fetchone()
@@ -312,21 +354,41 @@ def _assert_alert_access(conn, user: dict, alert_id: int):
 def _resolve_default_zone_id(conn, user: dict, farm_id: Optional[int]) -> int:
     if farm_id is not None:
         _assert_farm_access(conn, user, farm_id)
-        zone = conn.execute("SELECT id FROM zones WHERE farm_id = %s ORDER BY id LIMIT 1", (farm_id,)).fetchone()
+        zone = conn.execute(
+            """
+            SELECT z.id FROM zones z
+            JOIN farms f ON f.id = z.farm_id
+            WHERE z.farm_id = %s AND z.is_active = TRUE AND f.is_active = TRUE
+            ORDER BY z.id LIMIT 1
+            """,
+            (farm_id,),
+        ).fetchone()
         return zone["id"] if zone else -1
     if user["role"] == "OPERATOR":
         farm = conn.execute(
-            "SELECT farm_id FROM user_farms WHERE user_id = %s ORDER BY farm_id LIMIT 1",
+            """
+            SELECT uf.farm_id FROM user_farms uf
+            JOIN farms f ON f.id = uf.farm_id
+            WHERE uf.user_id = %s AND f.is_active = TRUE
+            ORDER BY uf.farm_id LIMIT 1
+            """,
             (user["id"],),
         ).fetchone()
         if not farm:
             raise HTTPException(status_code=403, detail="Bạn chưa được phân công nông trại nào")
         zone = conn.execute(
-            "SELECT id FROM zones WHERE farm_id = %s ORDER BY id LIMIT 1",
+            "SELECT id FROM zones WHERE farm_id = %s AND is_active = TRUE ORDER BY id LIMIT 1",
             (farm["farm_id"],),
         ).fetchone()
         return zone["id"] if zone else -1
-    zone = conn.execute("SELECT id FROM zones ORDER BY id LIMIT 1").fetchone()
+    zone = conn.execute(
+        """
+        SELECT z.id FROM zones z
+        JOIN farms f ON f.id = z.farm_id
+        WHERE z.is_active = TRUE AND f.is_active = TRUE
+        ORDER BY z.id LIMIT 1
+        """
+    ).fetchone()
     return zone["id"] if zone else 1
 
 
@@ -503,7 +565,7 @@ def get_dashboard_summary(farm_id: Optional[int] = Query(None), user: dict = Dep
                     SELECT f.id, f.name
                     FROM farms f
                     JOIN user_farms uf ON uf.farm_id = f.id
-                    WHERE uf.user_id = %s
+                    WHERE uf.user_id = %s AND f.is_active = TRUE
                     ORDER BY f.id LIMIT 1
                     """,
                     (user["id"],),
@@ -513,7 +575,7 @@ def get_dashboard_summary(farm_id: Optional[int] = Query(None), user: dict = Dep
                 farm_id = farm["id"]
                 farm_name = farm["name"]
             else:
-                farm = conn.execute("SELECT id, name FROM farms ORDER BY id LIMIT 1").fetchone()
+                farm = conn.execute("SELECT id, name FROM farms WHERE is_active = TRUE ORDER BY id LIMIT 1").fetchone()
                 farm_id = farm["id"] if farm else 1
                 farm_name = farm["name"] if farm else "Trang trại mẫu"
         else:
@@ -521,12 +583,15 @@ def get_dashboard_summary(farm_id: Optional[int] = Query(None), user: dict = Dep
             f = conn.execute("SELECT name FROM farms WHERE id = %s", (farm_id,)).fetchone()
             farm_name = f["name"] if f else "Trang trại"
 
-        total_zones = conn.execute("SELECT COUNT(*) FROM zones WHERE farm_id = %s", (farm_id,)).fetchone()[0]
+        total_zones = conn.execute(
+            "SELECT COUNT(*) FROM zones WHERE farm_id = %s AND is_active = TRUE",
+            (farm_id,),
+        ).fetchone()[0]
         devices = conn.execute(
             """
             SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE d.status = 'ONLINE') AS online
             FROM devices d JOIN zones z ON d.zone_id = z.id
-            WHERE z.farm_id = %s
+            WHERE z.farm_id = %s AND z.is_active = TRUE AND d.is_active = TRUE
             """,
             (farm_id,),
         ).fetchone()
@@ -657,7 +722,7 @@ def get_zone_actuators(zone_id: int, user: dict = Depends(get_current_user)):
                    a.state, a.mode, a.last_action_at
             FROM devices d
             JOIN actuator_states a ON d.id = a.device_id
-            WHERE d.zone_id = %s AND d.type = 'ACTUATOR'
+            WHERE d.zone_id = %s AND d.type = 'ACTUATOR' AND d.is_active = TRUE
             ORDER BY d.id
             """,
             (zone_id,),
@@ -872,7 +937,7 @@ def get_zone_schedules(zone_id: int, user: dict = Depends(get_current_user)):
                    s.duration_minutes, s.days_of_week, s.is_active
             FROM schedules s
             JOIN devices d ON s.device_id = d.id
-            WHERE d.zone_id = %s
+            WHERE d.zone_id = %s AND d.is_active = TRUE
             ORDER BY s.id
             """,
             (zone_id,),
@@ -894,7 +959,7 @@ def create_schedule(
             FROM devices d
             JOIN zones z ON z.id = d.zone_id
             JOIN farms f ON f.id = z.farm_id
-            WHERE d.id = %s AND d.zone_id = %s
+            WHERE d.id = %s AND d.zone_id = %s AND d.is_active = TRUE AND z.is_active = TRUE AND f.is_active = TRUE
             """,
             (req.device_id, zone_id),
         ).fetchone()
@@ -934,6 +999,127 @@ def create_schedule(
     return {"success": True, "data": {"id": sched_id}, "message": "Tạo lịch trình thành công"}
 
 
+@app.put("/api/v1/schedules/{schedule_id}")
+def update_schedule(
+    schedule_id: int,
+    req: ScheduleUpdateRequest,
+    request: Request,
+    admin: dict = Depends(require_admin),
+):
+    if req.duration_minutes is not None and req.duration_minutes <= 0:
+        raise HTTPException(status_code=400, detail="Thời lượng chạy phải lớn hơn 0 phút")
+    normalized_days: Optional[List[int]] = None
+    if req.days_of_week is not None:
+        if not req.days_of_week or any(
+            isinstance(d, bool) or not isinstance(d, int) or d < 1 or d > 7 for d in req.days_of_week
+        ):
+            raise HTTPException(status_code=400, detail="days_of_week phải là danh sách số nguyên từ 1 đến 7")
+        normalized_days = sorted(dict.fromkeys(req.days_of_week))
+
+    with transaction() as conn:
+        existing = conn.execute(
+            """
+            SELECT s.id, s.device_id, to_char(s.start_time, 'HH24:MI') AS start_time,
+                   s.duration_minutes, s.days_of_week, s.is_active,
+                   d.name AS device_name, d.zone_id,
+                   z.name AS zone_name, z.farm_id, f.name AS farm_name
+            FROM schedules s
+            JOIN devices d ON d.id = s.device_id
+            JOIN zones z ON z.id = d.zone_id
+            JOIN farms f ON f.id = z.farm_id
+            WHERE s.id = %s
+            """,
+            (schedule_id,),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Lịch trình không tồn tại")
+
+        target_ctx = existing
+        new_device_id = existing["device_id"]
+        if req.device_id is not None and req.device_id != existing["device_id"]:
+            target = conn.execute(
+                """
+                SELECT d.id, d.name AS device_name, d.type, d.zone_id,
+                       z.name AS zone_name, z.farm_id, f.name AS farm_name
+                FROM devices d
+                JOIN zones z ON z.id = d.zone_id
+                JOIN farms f ON f.id = z.farm_id
+                WHERE d.id = %s AND d.is_active = TRUE AND z.is_active = TRUE AND f.is_active = TRUE
+                """,
+                (req.device_id,),
+            ).fetchone()
+            if not target:
+                raise HTTPException(status_code=404, detail="Thiết bị đích không tồn tại")
+            if target["type"] != "ACTUATOR":
+                raise HTTPException(status_code=400, detail="Chỉ thiết bị chấp hành (ACTUATOR) mới được lập lịch")
+            new_device_id = target["id"]
+            target_ctx = target
+
+        new_start_time = req.start_time.strip() if req.start_time is not None else existing["start_time"]
+        new_duration = req.duration_minutes if req.duration_minutes is not None else existing["duration_minutes"]
+        new_days = normalized_days if normalized_days is not None else existing["days_of_week"]
+        new_is_active = req.is_active if req.is_active is not None else existing["is_active"]
+
+        updated = conn.execute(
+            """
+            UPDATE schedules
+            SET device_id = %s, start_time = %s, duration_minutes = %s, days_of_week = %s, is_active = %s
+            WHERE id = %s
+            RETURNING to_char(start_time, 'HH24:MI') AS start_time
+            """,
+            (new_device_id, new_start_time, new_duration, Jsonb(new_days), new_is_active, schedule_id),
+        ).fetchone()
+        saved_start_time = updated["start_time"]
+
+    old_val = {
+        "device_id": existing["device_id"],
+        "start_time": existing["start_time"],
+        "duration_minutes": existing["duration_minutes"],
+        "days_of_week": existing["days_of_week"],
+        "is_active": existing["is_active"],
+    }
+    new_val = {
+        "device_id": new_device_id,
+        "start_time": saved_start_time,
+        "duration_minutes": new_duration,
+        "days_of_week": new_days,
+        "is_active": new_is_active,
+    }
+    diff_parts = [f"{k}: {old_val[k]} -> {new_val[k]}" for k in new_val if old_val[k] != new_val[k]]
+
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "CONFIG_CHANGE",
+        f"Cập nhật lịch trình #{schedule_id}",
+        "; ".join(diff_parts) if diff_parts else "Không thay đổi",
+        farm_name=target_ctx["farm_name"],
+        zone_name=target_ctx["zone_name"],
+        device_name=target_ctx["device_name"],
+        ip_address=_client_ip(request),
+        farm_id=target_ctx["farm_id"],
+        zone_id=target_ctx["zone_id"],
+        device_id=new_device_id,
+        old_value=old_val,
+        new_value=new_val,
+    )
+    return {
+        "success": True,
+        "data": {
+            "id": schedule_id,
+            "zone_id": target_ctx["zone_id"],
+            "device_id": new_device_id,
+            "device_name": target_ctx["device_name"],
+            "start_time": saved_start_time,
+            "duration_minutes": new_duration,
+            "days_of_week": new_days,
+            "is_active": new_is_active,
+        },
+        "message": "Cập nhật lịch trình thành công",
+    }
+
+
 @app.delete("/api/v1/schedules/{schedule_id}")
 def delete_schedule(schedule_id: int, request: Request, admin: dict = Depends(require_admin)):
     with transaction() as conn:
@@ -951,32 +1137,33 @@ def delete_schedule(schedule_id: int, request: Request, admin: dict = Depends(re
             """,
             (schedule_id,),
         ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Lịch trình không tồn tại")
         conn.execute("DELETE FROM schedules WHERE id = %s", (schedule_id,))
-    if existing:
-        log_audit(
-            admin["id"],
-            admin["full_name"],
-            admin["role"],
-            "CONFIG_CHANGE",
-            f"Xóa lịch trình #{schedule_id}",
-            f"lịch #{schedule_id} ({existing['device_name']} {existing['start_time']}, {existing['duration_minutes']} phút) -> đã xóa",
-            farm_name=existing["farm_name"],
-            zone_name=existing["zone_name"],
-            device_name=existing["device_name"],
-            ip_address=_client_ip(request),
-            farm_id=existing["farm_id"],
-            zone_id=existing["zone_id"],
-            device_id=existing["device_id"],
-            old_value={
-                "id": existing["id"],
-                "device_id": existing["device_id"],
-                "start_time": existing["start_time"],
-                "duration_minutes": existing["duration_minutes"],
-                "days_of_week": existing["days_of_week"],
-                "is_active": existing["is_active"],
-            },
-            new_value=None,
-        )
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "CONFIG_CHANGE",
+        f"Xóa lịch trình #{schedule_id}",
+        f"lịch #{schedule_id} ({existing['device_name']} {existing['start_time']}, {existing['duration_minutes']} phút) -> đã xóa",
+        farm_name=existing["farm_name"],
+        zone_name=existing["zone_name"],
+        device_name=existing["device_name"],
+        ip_address=_client_ip(request),
+        farm_id=existing["farm_id"],
+        zone_id=existing["zone_id"],
+        device_id=existing["device_id"],
+        old_value={
+            "id": existing["id"],
+            "device_id": existing["device_id"],
+            "start_time": existing["start_time"],
+            "duration_minutes": existing["duration_minutes"],
+            "days_of_week": existing["days_of_week"],
+            "is_active": existing["is_active"],
+        },
+        new_value=None,
+    )
     return {"success": True, "message": "Đã xóa lịch trình"}
 
 
@@ -1335,6 +1522,8 @@ def update_user(
         if req.role is not None:
             if req.role not in ("ADMIN", "OPERATOR"):
                 raise HTTPException(status_code=400, detail="Vai trò không hợp lệ")
+            if user_id == admin["id"] and req.role == "OPERATOR":
+                raise HTTPException(status_code=409, detail="Không thể tự hạ quyền tài khoản của chính mình")
             role = req.role
 
         if full_name != existing["full_name"] or role != existing["role"]:
@@ -1393,6 +1582,59 @@ def update_user(
     }
 
 
+@app.patch("/api/v1/users/{user_id}/status")
+def update_user_status(
+    user_id: int,
+    req: UserStatusUpdateRequest,
+    request: Request,
+    admin: dict = Depends(require_admin),
+):
+    if user_id == admin["id"] and not req.is_active:
+        raise HTTPException(status_code=409, detail="Không thể tự khóa tài khoản của chính mình")
+
+    revoked_count = 0
+    with transaction() as conn:
+        target = conn.execute(
+            "SELECT id, email, full_name, role, is_active FROM users WHERE id = %s",
+            (user_id,),
+        ).fetchone()
+        if not target:
+            raise HTTPException(status_code=404, detail="Người dùng không tồn tại")
+
+        conn.execute(
+            "UPDATE users SET is_active = %s WHERE id = %s",
+            (req.is_active, user_id),
+        )
+        if not req.is_active:
+            cur = conn.execute(
+                "UPDATE sessions SET revoked_at = now() WHERE user_id = %s AND revoked_at IS NULL",
+                (user_id,),
+            )
+            revoked_count = cur.rowcount
+
+    action_label = "Mở khóa" if req.is_active else "Khóa"
+    details = f"{target['email']}: is_active {target['is_active']} -> {req.is_active}"
+    if not req.is_active:
+        details += f" (thu hồi {revoked_count} phiên)"
+
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "USER_MANAGEMENT",
+        f"{action_label} tài khoản #{user_id}",
+        details,
+        ip_address=_client_ip(request),
+        old_value={"id": user_id, "email": target["email"], "is_active": target["is_active"]},
+        new_value={"id": user_id, "email": target["email"], "is_active": req.is_active},
+    )
+    return {
+        "success": True,
+        "data": {"id": user_id, "is_active": int(req.is_active)},
+        "message": f"Đã {action_label.lower()} tài khoản thành công",
+    }
+
+
 # ==========================================
 # 9. Farm & Zone Module (SCR-09 | UC-04, G2)
 # ==========================================
@@ -1400,14 +1642,16 @@ def update_user(
 def get_farms(user: dict = Depends(get_current_user)):
     with transaction() as conn:
         if user["role"] == "ADMIN":
-            farms = conn.execute("SELECT id, name, location, total_area, created_at FROM farms ORDER BY id").fetchall()
+            farms = conn.execute(
+                "SELECT id, name, location, total_area, created_at FROM farms WHERE is_active = TRUE ORDER BY id"
+            ).fetchall()
         else:
             farms = conn.execute(
                 """
                 SELECT f.id, f.name, f.location, f.total_area, f.created_at
                 FROM farms f
                 JOIN user_farms uf ON uf.farm_id = f.id
-                WHERE uf.user_id = %s
+                WHERE uf.user_id = %s AND f.is_active = TRUE
                 ORDER BY f.id
                 """,
                 (user["id"],),
@@ -1443,6 +1687,119 @@ def create_farm(req: FarmCreateRequest, request: Request, admin: dict = Depends(
     return {"success": True, "data": {"id": fid}, "message": "Tạo nông trại thành công"}
 
 
+@app.put("/api/v1/farms/{farm_id}")
+def update_farm(
+    farm_id: int,
+    req: FarmUpdateRequest,
+    request: Request,
+    admin: dict = Depends(require_admin),
+):
+    with transaction() as conn:
+        existing = conn.execute(
+            "SELECT id, name, location, total_area FROM farms WHERE id = %s AND is_active = TRUE",
+            (farm_id,),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Nông trại không tồn tại")
+
+        new_name = existing["name"]
+        if req.name is not None:
+            new_name = req.name.strip()
+            if not new_name:
+                raise HTTPException(status_code=400, detail="Tên nông trại không được để trống")
+        new_location = existing["location"]
+        if req.location is not None:
+            new_location = req.location.strip()
+            if not new_location:
+                raise HTTPException(status_code=400, detail="Địa điểm không được để trống")
+        new_total_area = existing["total_area"]
+        if req.total_area is not None:
+            if req.total_area <= 0:
+                raise HTTPException(status_code=400, detail="Tổng diện tích phải lớn hơn 0")
+            new_total_area = req.total_area
+
+        conn.execute(
+            "UPDATE farms SET name = %s, location = %s, total_area = %s WHERE id = %s",
+            (new_name, new_location, new_total_area, farm_id),
+        )
+
+    old_val = {
+        "name": existing["name"],
+        "location": existing["location"],
+        "total_area": existing["total_area"],
+    }
+    new_val = {
+        "name": new_name,
+        "location": new_location,
+        "total_area": new_total_area,
+    }
+    diff_parts = [f"{k}: {old_val[k]} -> {new_val[k]}" for k in new_val if old_val[k] != new_val[k]]
+
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "CONFIG_CHANGE",
+        f"Cập nhật nông trại #{farm_id}",
+        "; ".join(diff_parts) if diff_parts else "Không thay đổi",
+        farm_name=new_name,
+        ip_address=_client_ip(request),
+        farm_id=farm_id,
+        old_value=old_val,
+        new_value=new_val,
+    )
+    return {
+        "success": True,
+        "data": {"id": farm_id, "name": new_name, "location": new_location, "total_area": new_total_area},
+        "message": "Cập nhật nông trại thành công",
+    }
+
+
+@app.delete("/api/v1/farms/{farm_id}")
+def delete_farm(farm_id: int, request: Request, admin: dict = Depends(require_admin)):
+    with transaction() as conn:
+        existing = conn.execute(
+            "SELECT id, name, location, total_area FROM farms WHERE id = %s AND is_active = TRUE",
+            (farm_id,),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Nông trại không tồn tại")
+
+        active_zones = conn.execute(
+            "SELECT COUNT(*) FROM zones WHERE farm_id = %s AND is_active = TRUE",
+            (farm_id,),
+        ).fetchone()[0]
+        if active_zones > 0:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Không thể xóa nông trại: vẫn còn {active_zones} phân khu đang hoạt động",
+            )
+
+        conn.execute("UPDATE farms SET is_active = FALSE WHERE id = %s", (farm_id,))
+        conn.execute("DELETE FROM user_farms WHERE farm_id = %s", (farm_id,))
+
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "CONFIG_CHANGE",
+        f"Xóa nông trại #{farm_id}",
+        f"Farm #{farm_id}: {existing['name']} (active) -> inactive",
+        farm_name=existing["name"],
+        ip_address=_client_ip(request),
+        farm_id=farm_id,
+        old_value={
+            "id": farm_id,
+            "name": existing["name"],
+            "location": existing["location"],
+            "total_area": existing["total_area"],
+            "is_active": True,
+        },
+        new_value={"id": farm_id, "is_active": False},
+    )
+    return {"success": True, "message": "Đã xóa nông trại"}
+
+
 @app.get("/api/v1/farms/{farm_id}/zones")
 def get_farm_zones(farm_id: int, user: dict = Depends(get_current_user)):
     with transaction() as conn:
@@ -1452,8 +1809,8 @@ def get_farm_zones(farm_id: int, user: dict = Depends(get_current_user)):
             SELECT z.id, z.farm_id, z.name, z.crop_type, z.area_m2, z.description,
                    COUNT(d.id) AS device_count
             FROM zones z
-            LEFT JOIN devices d ON z.id = d.zone_id
-            WHERE z.farm_id = %s
+            LEFT JOIN devices d ON z.id = d.zone_id AND d.is_active = TRUE
+            WHERE z.farm_id = %s AND z.is_active = TRUE
             GROUP BY z.id
             ORDER BY z.id
             """,
@@ -1470,8 +1827,10 @@ def create_zone(
     admin: dict = Depends(require_admin),
 ):
     with transaction() as conn:
-        farm_row = conn.execute("SELECT name FROM farms WHERE id = %s", (farm_id,)).fetchone()
-        farm_name = farm_row["name"] if farm_row else None
+        farm_row = conn.execute("SELECT name FROM farms WHERE id = %s AND is_active = TRUE", (farm_id,)).fetchone()
+        if not farm_row:
+            raise HTTPException(status_code=400, detail="Nông trại không tồn tại hoặc đã ngừng hoạt động")
+        farm_name = farm_row["name"]
         zid = conn.execute(
             """
             INSERT INTO zones (farm_id, name, crop_type, area_m2, description)
@@ -1504,6 +1863,152 @@ def create_zone(
     return {"success": True, "data": {"id": zid}, "message": "Tạo khu vực canh tác thành công"}
 
 
+@app.put("/api/v1/zones/{zone_id}")
+def update_zone(
+    zone_id: int,
+    req: ZoneUpdateRequest,
+    request: Request,
+    admin: dict = Depends(require_admin),
+):
+    with transaction() as conn:
+        existing = conn.execute(
+            """
+            SELECT z.id, z.farm_id, z.name, z.crop_type, z.area_m2, z.description, f.name AS farm_name
+            FROM zones z
+            JOIN farms f ON f.id = z.farm_id
+            WHERE z.id = %s AND z.is_active = TRUE AND f.is_active = TRUE
+            """,
+            (zone_id,),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Phân khu không tồn tại")
+
+        new_name = existing["name"]
+        if req.name is not None:
+            new_name = req.name.strip()
+            if not new_name:
+                raise HTTPException(status_code=400, detail="Tên phân khu không được để trống")
+        new_crop_type = existing["crop_type"]
+        if req.crop_type is not None:
+            new_crop_type = req.crop_type.strip()
+            if not new_crop_type:
+                raise HTTPException(status_code=400, detail="Loại cây trồng không được để trống")
+        new_area_m2 = existing["area_m2"]
+        if req.area_m2 is not None:
+            if req.area_m2 <= 0:
+                raise HTTPException(status_code=400, detail="Diện tích phân khu phải lớn hơn 0")
+            new_area_m2 = req.area_m2
+        new_desc = req.description.strip() if req.description is not None else existing["description"]
+
+        conn.execute(
+            "UPDATE zones SET name = %s, crop_type = %s, area_m2 = %s, description = %s WHERE id = %s",
+            (new_name, new_crop_type, new_area_m2, new_desc, zone_id),
+        )
+
+    old_val = {
+        "name": existing["name"],
+        "crop_type": existing["crop_type"],
+        "area_m2": existing["area_m2"],
+        "description": existing["description"],
+    }
+    new_val = {
+        "name": new_name,
+        "crop_type": new_crop_type,
+        "area_m2": new_area_m2,
+        "description": new_desc,
+    }
+    diff_parts = [f"{k}: {old_val[k]} -> {new_val[k]}" for k in new_val if old_val[k] != new_val[k]]
+
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "CONFIG_CHANGE",
+        f"Cập nhật phân khu #{zone_id}",
+        "; ".join(diff_parts) if diff_parts else "Không thay đổi",
+        farm_name=existing["farm_name"],
+        zone_name=new_name,
+        ip_address=_client_ip(request),
+        farm_id=existing["farm_id"],
+        zone_id=zone_id,
+        old_value=old_val,
+        new_value=new_val,
+    )
+    return {
+        "success": True,
+        "data": {
+            "id": zone_id,
+            "farm_id": existing["farm_id"],
+            "name": new_name,
+            "crop_type": new_crop_type,
+            "area_m2": new_area_m2,
+            "description": new_desc,
+        },
+        "message": "Cập nhật phân khu thành công",
+    }
+
+
+@app.delete("/api/v1/zones/{zone_id}")
+def delete_zone(zone_id: int, request: Request, admin: dict = Depends(require_admin)):
+    with transaction() as conn:
+        existing = conn.execute(
+            """
+            SELECT z.id, z.farm_id, z.name, z.crop_type, z.area_m2, z.description, f.name AS farm_name
+            FROM zones z
+            JOIN farms f ON f.id = z.farm_id
+            WHERE z.id = %s AND z.is_active = TRUE
+            """,
+            (zone_id,),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Phân khu không tồn tại")
+
+        active_devices = conn.execute(
+            "SELECT COUNT(*) FROM devices WHERE zone_id = %s AND is_active = TRUE",
+            (zone_id,),
+        ).fetchone()[0]
+        active_schedules = conn.execute(
+            """
+            SELECT COUNT(*) FROM schedules s
+            JOIN devices d ON d.id = s.device_id
+            WHERE d.zone_id = %s AND s.is_active = TRUE
+            """,
+            (zone_id,),
+        ).fetchone()[0]
+        if active_devices > 0 or active_schedules > 0:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Không thể xóa phân khu: vẫn còn {active_devices} thiết bị và {active_schedules} lịch trình đang hoạt động",
+            )
+
+        conn.execute("UPDATE zones SET is_active = FALSE WHERE id = %s", (zone_id,))
+
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "CONFIG_CHANGE",
+        f"Xóa phân khu #{zone_id}",
+        f"Zone #{zone_id}: {existing['name']} (active) -> inactive",
+        farm_name=existing["farm_name"],
+        zone_name=existing["name"],
+        ip_address=_client_ip(request),
+        farm_id=existing["farm_id"],
+        zone_id=zone_id,
+        old_value={
+            "id": zone_id,
+            "farm_id": existing["farm_id"],
+            "name": existing["name"],
+            "crop_type": existing["crop_type"],
+            "area_m2": existing["area_m2"],
+            "description": existing["description"],
+            "is_active": True,
+        },
+        new_value={"id": zone_id, "is_active": False},
+    )
+    return {"success": True, "message": "Đã xóa phân khu canh tác"}
+
+
 # ==========================================
 # 10. Device Inventory Module (SCR-10 | UC-13, G3)
 # ==========================================
@@ -1518,7 +2023,7 @@ def get_devices(
     SELECT d.id, d.hardware_uid, d.name, d.type, d.metrics, d.zone_id, d.status, d.is_simulated, d.created_at
     FROM devices d
     JOIN zones z ON d.zone_id = z.id
-    WHERE 1=1
+    WHERE d.is_active = TRUE AND z.is_active = TRUE
     """
     params: List[Any] = []
     with transaction() as conn:
@@ -1553,10 +2058,12 @@ def create_device(req: DeviceCreateRequest, request: Request, admin: dict = Depe
                 SELECT z.name AS zone_name, z.farm_id, f.name AS farm_name
                 FROM zones z
                 JOIN farms f ON f.id = z.farm_id
-                WHERE z.id = %s
+                WHERE z.id = %s AND z.is_active = TRUE AND f.is_active = TRUE
                 """,
                 (req.zone_id,),
             ).fetchone()
+            if not zone_ctx:
+                raise HTTPException(status_code=400, detail="Zone không tồn tại hoặc đã ngừng hoạt động")
             dev_id = conn.execute(
                 """
                 INSERT INTO devices (hardware_uid, name, type, metrics, zone_id, is_simulated)
@@ -1576,11 +2083,11 @@ def create_device(req: DeviceCreateRequest, request: Request, admin: dict = Depe
         "CONFIG_CHANGE",
         "Đăng ký thiết bị mới",
         f"null -> Device #{dev_id}: {req.name} ({req.hardware_uid}, {req.type})",
-        farm_name=zone_ctx["farm_name"] if zone_ctx else None,
-        zone_name=zone_ctx["zone_name"] if zone_ctx else None,
+        farm_name=zone_ctx["farm_name"],
+        zone_name=zone_ctx["zone_name"],
         device_name=req.name,
         ip_address=_client_ip(request),
-        farm_id=zone_ctx["farm_id"] if zone_ctx else None,
+        farm_id=zone_ctx["farm_id"],
         zone_id=req.zone_id,
         device_id=dev_id,
         old_value=None,
@@ -1595,6 +2102,215 @@ def create_device(req: DeviceCreateRequest, request: Request, admin: dict = Depe
         },
     )
     return {"success": True, "data": {"id": dev_id}, "message": "Đăng ký thiết bị thành công"}
+
+
+@app.put("/api/v1/devices/{device_id}")
+def update_device(
+    device_id: int,
+    req: DeviceUpdateRequest,
+    request: Request,
+    admin: dict = Depends(require_admin),
+):
+    with transaction() as conn:
+        existing = conn.execute(
+            """
+            SELECT d.id, d.hardware_uid, d.name, d.type, d.metrics, d.zone_id, d.status, d.is_simulated,
+                   z.name AS zone_name, z.farm_id, f.name AS farm_name
+            FROM devices d
+            JOIN zones z ON z.id = d.zone_id
+            JOIN farms f ON f.id = z.farm_id
+            WHERE d.id = %s AND d.is_active = TRUE
+            """,
+            (device_id,),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Thiết bị không tồn tại")
+
+        new_name = existing["name"]
+        if req.name is not None:
+            new_name = req.name.strip()
+            if not new_name:
+                raise HTTPException(status_code=400, detail="Tên thiết bị không được để trống")
+
+        new_type = existing["type"]
+        if req.type is not None:
+            if req.type not in ("SENSOR", "ACTUATOR"):
+                raise HTTPException(status_code=400, detail="Loại thiết bị phải là SENSOR hoặc ACTUATOR")
+            new_type = req.type
+
+        new_metrics = existing["metrics"]
+        if req.metrics is not None:
+            cleaned = [m.strip().upper() for m in req.metrics if isinstance(m, str) and m.strip()]
+            if not cleaned:
+                raise HTTPException(status_code=400, detail="Danh sách metrics không được để trống")
+            new_metrics = cleaned
+
+        new_status = existing["status"]
+        if req.status is not None:
+            if req.status not in ("ONLINE", "OFFLINE"):
+                raise HTTPException(status_code=400, detail="Trạng thái phải là ONLINE hoặc OFFLINE")
+            new_status = req.status
+
+        new_is_simulated = existing["is_simulated"] if req.is_simulated is None else req.is_simulated
+
+        target_farm_id = existing["farm_id"]
+        target_farm_name = existing["farm_name"]
+        target_zone_name = existing["zone_name"]
+        new_zone_id = existing["zone_id"]
+        if req.zone_id is not None and req.zone_id != existing["zone_id"]:
+            target_zone = conn.execute(
+                """
+                SELECT z.id, z.name AS zone_name, z.farm_id, f.name AS farm_name
+                FROM zones z
+                JOIN farms f ON f.id = z.farm_id
+                WHERE z.id = %s AND z.is_active = TRUE AND f.is_active = TRUE
+                """,
+                (req.zone_id,),
+            ).fetchone()
+            if not target_zone:
+                raise HTTPException(status_code=404, detail="Zone đích không tồn tại")
+            new_zone_id = target_zone["id"]
+            target_farm_id = target_zone["farm_id"]
+            target_farm_name = target_zone["farm_name"]
+            target_zone_name = target_zone["zone_name"]
+
+        if existing["type"] == "ACTUATOR" and new_type == "SENSOR":
+            active_schedules = conn.execute(
+                "SELECT COUNT(*) FROM schedules WHERE device_id = %s AND is_active = TRUE",
+                (device_id,),
+            ).fetchone()[0]
+            if active_schedules > 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Không thể đổi loại thiết bị khi vẫn còn lịch trình đang hoạt động",
+                )
+
+        conn.execute(
+            """
+            UPDATE devices
+            SET name = %s, type = %s, metrics = %s, zone_id = %s, is_simulated = %s, status = %s
+            WHERE id = %s
+            """,
+            (new_name, new_type, Jsonb(new_metrics), new_zone_id, new_is_simulated, new_status, device_id),
+        )
+        if new_type == "ACTUATOR":
+            conn.execute(
+                "INSERT INTO actuator_states (device_id) VALUES (%s) ON CONFLICT (device_id) DO NOTHING",
+                (device_id,),
+            )
+        elif existing["type"] == "ACTUATOR":
+            conn.execute("DELETE FROM actuator_states WHERE device_id = %s", (device_id,))
+
+    old_val = {
+        "name": existing["name"],
+        "type": existing["type"],
+        "metrics": existing["metrics"],
+        "zone_id": existing["zone_id"],
+        "is_simulated": existing["is_simulated"],
+        "status": existing["status"],
+    }
+    new_val = {
+        "name": new_name,
+        "type": new_type,
+        "metrics": new_metrics,
+        "zone_id": new_zone_id,
+        "is_simulated": new_is_simulated,
+        "status": new_status,
+    }
+    diff_parts = [f"{k}: {old_val[k]} -> {new_val[k]}" for k in new_val if old_val[k] != new_val[k]]
+
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "CONFIG_CHANGE",
+        f"Cập nhật thiết bị #{device_id}",
+        "; ".join(diff_parts) if diff_parts else "Không thay đổi",
+        farm_name=target_farm_name,
+        zone_name=target_zone_name,
+        device_name=new_name,
+        ip_address=_client_ip(request),
+        farm_id=target_farm_id,
+        zone_id=new_zone_id,
+        device_id=device_id,
+        old_value=old_val,
+        new_value=new_val,
+    )
+    return {
+        "success": True,
+        "data": {
+            "id": device_id,
+            "hardware_uid": existing["hardware_uid"],
+            "name": new_name,
+            "type": new_type,
+            "metrics": new_metrics,
+            "zone_id": new_zone_id,
+            "status": new_status,
+            "is_simulated": int(new_is_simulated),
+        },
+        "message": "Cập nhật thiết bị thành công",
+    }
+
+
+@app.delete("/api/v1/devices/{device_id}")
+def delete_device(device_id: int, request: Request, admin: dict = Depends(require_admin)):
+    with transaction() as conn:
+        existing = conn.execute(
+            """
+            SELECT d.id, d.hardware_uid, d.name, d.type, d.metrics, d.zone_id, d.status, d.is_simulated,
+                   z.name AS zone_name, z.farm_id, f.name AS farm_name
+            FROM devices d
+            JOIN zones z ON z.id = d.zone_id
+            JOIN farms f ON f.id = z.farm_id
+            WHERE d.id = %s AND d.is_active = TRUE
+            """,
+            (device_id,),
+        ).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Thiết bị không tồn tại")
+
+        active_schedules = conn.execute(
+            "SELECT COUNT(*) FROM schedules WHERE device_id = %s AND is_active = TRUE",
+            (device_id,),
+        ).fetchone()[0]
+        if active_schedules > 0:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Không thể xóa thiết bị: vẫn còn {active_schedules} lịch trình đang hoạt động",
+            )
+
+        conn.execute(
+            "UPDATE devices SET is_active = FALSE, status = 'OFFLINE' WHERE id = %s",
+            (device_id,),
+        )
+        if existing["type"] == "ACTUATOR":
+            conn.execute("UPDATE actuator_states SET state = 'OFF' WHERE device_id = %s", (device_id,))
+
+    log_audit(
+        admin["id"],
+        admin["full_name"],
+        admin["role"],
+        "CONFIG_CHANGE",
+        f"Xóa thiết bị #{device_id}",
+        f"Device #{device_id}: {existing['name']} ({existing['hardware_uid']}) active -> inactive",
+        farm_name=existing["farm_name"],
+        zone_name=existing["zone_name"],
+        device_name=existing["name"],
+        ip_address=_client_ip(request),
+        farm_id=existing["farm_id"],
+        zone_id=existing["zone_id"],
+        device_id=device_id,
+        old_value={
+            "id": device_id,
+            "hardware_uid": existing["hardware_uid"],
+            "name": existing["name"],
+            "type": existing["type"],
+            "zone_id": existing["zone_id"],
+            "is_active": True,
+        },
+        new_value={"id": device_id, "is_active": False},
+    )
+    return {"success": True, "message": "Đã hủy đăng ký thiết bị"}
 
 
 
