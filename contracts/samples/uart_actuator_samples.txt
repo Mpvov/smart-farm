@@ -2,3 +2,5 @@
 !1:PUMP:OFF#
 !1:LED:ON#
 !1:LED:OFF#
+!1:ALERT:ON#
+!1:ALERT:OFF#

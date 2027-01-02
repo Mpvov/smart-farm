@@ -1,0 +1,10 @@
+[
+  {
+    "topic": "smartfarm/zones/1/status",
+    "payload": {"zone_id": 1, "status": "ONLINE", "ts": "2027-01-01T06:00:00Z"}
+  },
+  {
+    "topic": "smartfarm/zones/1/status",
+    "payload": {"zone_id": 1, "status": "OFFLINE", "ts": "2027-01-01T06:20:00Z"}
+  }
+]

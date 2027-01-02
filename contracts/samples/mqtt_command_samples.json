@@ -1,6 +1,18 @@
 [
-  {"feed": "smartfarm-pump", "value": "1"},
-  {"feed": "smartfarm-pump", "value": "0"},
-  {"feed": "smartfarm-led", "value": "1"},
-  {"feed": "smartfarm-led", "value": "0"}
+  {
+    "topic": "smartfarm/zones/1/cmd/pump",
+    "payload": {"cmd_id": "cmd-001", "action": "ON", "max_duration_sec": 900, "source": "MANUAL"}
+  },
+  {
+    "topic": "smartfarm/zones/1/cmd/pump",
+    "payload": {"cmd_id": "cmd-002", "action": "OFF", "max_duration_sec": 0, "source": "AUTO"}
+  },
+  {
+    "topic": "smartfarm/zones/1/cmd/led",
+    "payload": {"cmd_id": "cmd-003", "action": "ON", "max_duration_sec": 1800, "source": "SCHEDULE"}
+  },
+  {
+    "topic": "smartfarm/zones/1/cmd/alert",
+    "payload": {"cmd_id": "cmd-004", "action": "ON", "max_duration_sec": 300, "source": "ALERT"}
+  }
 ]

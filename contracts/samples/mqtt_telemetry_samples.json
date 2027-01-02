@@ -1,6 +1,18 @@
 [
-  {"feed": "smartfarm-temp", "value": 28.5},
-  {"feed": "smartfarm-humi", "value": 65.0},
-  {"feed": "smartfarm-soil", "value": 42.0},
-  {"feed": "smartfarm-light", "value": 80.0}
+  {
+    "topic": "smartfarm/zones/1/telemetry",
+    "payload": {"zone_id": 1, "metric": "TEMP", "value": 28.5, "ts": "2027-01-01T06:00:00Z"}
+  },
+  {
+    "topic": "smartfarm/zones/1/telemetry",
+    "payload": {"zone_id": 1, "metric": "HUMI", "value": 65.0, "ts": "2027-01-01T06:00:00Z"}
+  },
+  {
+    "topic": "smartfarm/zones/1/telemetry",
+    "payload": {"zone_id": 1, "metric": "SOIL", "value": 42.0, "ts": "2027-01-01T06:00:00Z"}
+  },
+  {
+    "topic": "smartfarm/zones/1/telemetry",
+    "payload": {"zone_id": 1, "metric": "LIGHT", "value": 80.0, "ts": "2027-01-01T06:00:00Z"}
+  }
 ]
