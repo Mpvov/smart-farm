@@ -193,7 +193,7 @@ erDiagram
 
 | Bảng | Index | Phục vụ |
 | :--- | :--- | :--- |
-| `telemetry` | `(zone_id, metric, recorded_at DESC)` | Số đo mới nhất, biểu đồ, báo cáo |
+| `telemetry` | `(zone_id, metric, recorded_at DESC)`, `(zone_id, recorded_at DESC)` | Số đo mới nhất, biểu đồ, báo cáo đa chỉ số |
 | `thresholds` | `UNIQUE (zone_id, metric)` | So khớp ngưỡng mỗi khi có số đo |
 | `audit_logs` | `(timestamp DESC)`, `(farm_id, timestamp DESC)`, `(user_id, timestamp DESC)` | Tra cứu và lọc nhật ký |
 | `alerts` | `(zone_id, status, created_at DESC)` | Danh sách cảnh báo chưa xử lý |

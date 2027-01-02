@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import json
 import logging
 import os
 import ssl
@@ -14,7 +13,7 @@ from typing import Any, Callable, Coroutine, Dict, Optional, Tuple
 from dotenv import load_dotenv
 import paho.mqtt.client as mqtt
 
-from backend.database import get_db, log_audit
+from backend.database import log_audit, transaction
 
 LOG = logging.getLogger("uvicorn.error")
 
@@ -32,7 +31,7 @@ METRIC_TO_ACTUATOR_FEED = {v: k for k, v in ACTUATOR_FEEDS.items()}
 
 
 class BackendMqttBridge:
-    """Bidirectional Adafruit IO <-> SQLite bridge for Zone 1 hardware devices."""
+    """Bidirectional Adafruit IO <-> PostgreSQL bridge for Zone 1 hardware devices."""
 
     def __init__(self, echo_guard_sec: float = 2.0) -> None:
         self._echo_guard_sec = echo_guard_sec
@@ -148,34 +147,26 @@ class BackendMqttBridge:
             self.ingest_actuator_state(ACTUATOR_FEEDS[feed_key], payload)
 
     def _find_hardware_device(self, conn, metric: str, device_type: str):
-        """Find the Zone 1 non-simulated device (is_simulated = 0) matching metric."""
-        cursor = conn.cursor()
-        cursor.execute(
+        """Find the Zone 1 non-simulated device (is_simulated = false) matching metric."""
+        return conn.execute(
             """
-            SELECT d.id, d.name, d.zone_id, d.metrics_json,
-                   z.name AS zone_name, z.farm_id AS farm_id, f.name AS farm_name
+            SELECT d.id, d.name, d.zone_id, z.name AS zone_name, z.farm_id, f.name AS farm_name
             FROM devices d
-            LEFT JOIN zones z ON d.zone_id = z.id
-            LEFT JOIN farms f ON z.farm_id = f.id
-            WHERE d.type = ? AND d.is_simulated = 0
-            ORDER BY d.id ASC
+            JOIN zones z ON d.zone_id = z.id
+            JOIN farms f ON z.farm_id = f.id
+            WHERE d.type = %s AND NOT d.is_simulated AND d.metrics @> jsonb_build_array(%s::text)
+            ORDER BY d.id
+            LIMIT 1
             """,
-            (device_type,),
-        )
-        for row in cursor.fetchall():
-            metrics = json.loads(row["metrics_json"])
-            if metric in metrics:
-                return row
-        return None
+            (device_type, metric),
+        ).fetchone()
 
     def _evaluate_threshold_alert(
-        self, conn, farm_id: Optional[int], zone_id: int, device_id: int, metric: str, value: float, now_iso: str
+        self, conn, zone_id: int, device_id: int, metric: str, value: float, now: datetime.datetime
     ) -> None:
         """FR-BE-02: Create an alert when real sensor telemetry breaches warning/danger bounds."""
-        if not farm_id:
-            return
         thresh = conn.execute(
-            "SELECT warning_min, warning_max, danger_min, danger_max FROM thresholds WHERE zone_id = ? AND metric = ?",
+            "SELECT warning_min, warning_max, danger_min, danger_max FROM thresholds WHERE zone_id = %s AND metric = %s",
             (zone_id, metric),
         ).fetchone()
         if not thresh:
@@ -192,7 +183,7 @@ class BackendMqttBridge:
         existing = conn.execute(
             """
             SELECT id FROM alerts
-            WHERE zone_id = ? AND metric = ? AND severity = ? AND status = 'UNACKNOWLEDGED'
+            WHERE zone_id = %s AND metric = %s AND severity = %s AND status = 'UNACKNOWLEDGED'
             LIMIT 1
             """,
             (zone_id, metric, severity),
@@ -203,10 +194,10 @@ class BackendMqttBridge:
         msg = f"Chỉ số {metric} vượt ngưỡng ({value}) tại Zone {zone_id}"
         conn.execute(
             """
-            INSERT INTO alerts (farm_id, zone_id, device_id, metric, severity, message, status, note, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'UNACKNOWLEDGED', NULL, ?)
+            INSERT INTO alerts (zone_id, device_id, metric, severity, message, created_at)
+            VALUES (%s, %s, %s, %s, %s, %s)
             """,
-            (farm_id, zone_id, device_id, metric, severity, msg, now_iso),
+            (zone_id, device_id, metric, severity, msg, now),
         )
 
     def ingest_telemetry(self, metric: str, raw_payload: str) -> bool:
@@ -216,22 +207,18 @@ class BackendMqttBridge:
             LOG.warning("Ignoring non-numeric telemetry %s=%s", metric, raw_payload)
             return False
 
-        conn = get_db()
-        try:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        with transaction() as conn:
             dev = self._find_hardware_device(conn, metric, "SENSOR")
             if not dev:
                 return False
-            now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
             conn.execute(
-                "INSERT INTO telemetry (zone_id, device_id, metric, value, recorded_at) VALUES (?, ?, ?, ?, ?)",
-                (dev["zone_id"], dev["id"], metric, value, now_iso),
+                "INSERT INTO telemetry (zone_id, device_id, metric, value, recorded_at) VALUES (%s, %s, %s, %s, %s)",
+                (dev["zone_id"], dev["id"], metric, value, now),
             )
-            conn.execute("UPDATE devices SET status = 'ONLINE' WHERE id = ?", (dev["id"],))
-            self._evaluate_threshold_alert(conn, dev["farm_id"], dev["zone_id"], dev["id"], metric, value, now_iso)
-            conn.commit()
-            LOG.info("[MQTT -> DB] Telemetry %s=%s (zone=%s)", metric, value, dev["zone_id"])
-        finally:
-            conn.close()
+            conn.execute("UPDATE devices SET status = 'ONLINE' WHERE id = %s", (dev["id"],))
+            self._evaluate_threshold_alert(conn, dev["zone_id"], dev["id"], metric, value, now)
+        LOG.info("[MQTT -> DB] Telemetry %s=%s (zone=%s)", metric, value, dev["zone_id"])
 
         if self._loop is not None and self._on_telemetry is not None:
             packet = {
@@ -241,7 +228,7 @@ class BackendMqttBridge:
                     "device_id": dev["id"],
                     "metric": metric,
                     "value": value,
-                    "timestamp": now_iso,
+                    "timestamp": now.isoformat(),
                 },
             }
             try:
@@ -266,29 +253,25 @@ class BackendMqttBridge:
                 LOG.debug("Suppressed backend self-echo for %s=%s", metric, new_state)
                 return False
 
-        conn = get_db()
-        try:
+        with transaction() as conn:
             dev = self._find_hardware_device(conn, metric, "ACTUATOR")
             if not dev:
                 return False
 
-            cur = conn.execute(
-                "SELECT state FROM actuator_states WHERE device_id = ?",
+            row = conn.execute(
+                "SELECT state, mode FROM actuator_states WHERE device_id = %s",
                 (dev["id"],),
-            )
-            row = cur.fetchone()
+            ).fetchone()
             if row and row["state"] == new_state:
                 return False
+            old_state = row["state"] if row else None
+            old_mode = row["mode"] if row else None
 
-            now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
             conn.execute(
-                "UPDATE actuator_states SET state = ?, mode = 'MANUAL', last_action_at = ? WHERE device_id = ?",
-                (new_state, now_iso, dev["id"]),
+                "UPDATE actuator_states SET state = %s, mode = 'MANUAL', last_action_at = now() WHERE device_id = %s",
+                (new_state, dev["id"]),
             )
-            conn.execute("UPDATE devices SET status = 'ONLINE' WHERE id = ?", (dev["id"],))
-            conn.commit()
-        finally:
-            conn.close()
+            conn.execute("UPDATE devices SET status = 'ONLINE' WHERE id = %s", (dev["id"],))
 
         log_audit(
             user_id=None,
@@ -296,10 +279,15 @@ class BackendMqttBridge:
             role="SYSTEM",
             event_type="DEVICE_CONTROL",
             action=f"Đồng bộ {dev['name']}: {new_state}",
-            details=f"Trạng thái đổi sang {new_state} từ thiết bị thật / Broker",
+            details=f"Trạng thái đổi {old_state} ({old_mode}) -> {new_state} (MANUAL) từ thiết bị thật / Broker",
             farm_name=dev["farm_name"],
             zone_name=dev["zone_name"],
             device_name=dev["name"],
+            farm_id=dev["farm_id"],
+            zone_id=dev["zone_id"],
+            device_id=dev["id"],
+            old_value={"state": old_state, "mode": old_mode},
+            new_value={"state": new_state, "mode": "MANUAL"},
         )
         LOG.info("[MQTT -> DB] Actuator synced: %s=%s", metric, new_state)
         return True

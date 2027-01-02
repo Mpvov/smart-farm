@@ -8,3 +8,6 @@ httpx>=0.28.0
 httpx2>=2.0.0
 paho-mqtt>=2.1.0
 python-dotenv>=1.0.1
+psycopg[binary]>=3.2
+psycopg-pool>=3.3
+pytest-xdist>=3.6

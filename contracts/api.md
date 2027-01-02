@@ -43,6 +43,10 @@ Base URL: `/api/v1`
 * **`GET /auth/me`**
   - **Mô tả:** Lấy thông tin phiên đăng nhập hiện tại.
   - **Response (200):** Trả về thông tin `user` như trên.
+* **`PUT /auth/me`**
+  - **Mô tả:** Cập nhật hồ sơ cá nhân (`full_name`) và tùy chọn đổi mật khẩu (`current_password`, `new_password`).
+  - **Request:** `{ "full_name": "Nguyen Van A", "current_password": "...", "new_password": "..." }`
+  - **Response (200):** Trả về thông tin `user` đã cập nhật.
 * **`POST /auth/logout`**
   - **Mô tả:** Đăng xuất và hủy phiên làm việc.
 
@@ -310,6 +314,8 @@ Base URL: `/api/v1`
 
 * **`GET /users?page=1&limit=20`**
   - **Mô tả:** Danh sách tài khoản trong hệ thống.
+* **`GET /users/farms`**
+  - **Mô tả:** Ánh xạ danh sách `farm_id` được phân công theo từng `user_id` (`{ "2": [1] }`, chỉ `ADMIN`).
 * **`POST /users`**
   - **Mô tả:** Admin tạo tài khoản mới (Operator hoặc Admin trang trại khác).
   - **Request:** `{ "email": "op1@smartfarm.vn", "full_name": "Tran Van B", "password": "...", "role": "OPERATOR", "assigned_farm_ids": [1] }`

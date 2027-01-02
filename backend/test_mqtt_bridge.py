@@ -2,14 +2,12 @@ from __future__ import annotations
 
 import asyncio
 
-from backend.database import get_db, init_db
+from backend.database import get_db
 from backend.mqtt_bridge import BackendMqttBridge
 from backend.simulator import simulator
 
 
-def test_mqtt_bridge_ingests_telemetry_for_zone1_hardware(tmp_path, monkeypatch):
-    monkeypatch.setenv("SMARTFARM_DB_PATH", str(tmp_path / "test_mqtt.db"))
-    init_db()
+def test_mqtt_bridge_ingests_telemetry_for_zone1_hardware():
     bridge = BackendMqttBridge()
 
     assert bridge.ingest_telemetry("TEMP", "29.4") is True
@@ -28,9 +26,7 @@ def test_mqtt_bridge_ingests_telemetry_for_zone1_hardware(tmp_path, monkeypatch)
     assert light_row["value"] == 80.0
 
 
-def test_mqtt_bridge_creates_alert_on_threshold_breach(tmp_path, monkeypatch):
-    monkeypatch.setenv("SMARTFARM_DB_PATH", str(tmp_path / "test_mqtt_alert.db"))
-    init_db()
+def test_mqtt_bridge_creates_alert_on_threshold_breach():
     bridge = BackendMqttBridge()
 
     assert bridge.ingest_telemetry("TEMP", "41.5") is True
@@ -44,11 +40,9 @@ def test_mqtt_bridge_creates_alert_on_threshold_breach(tmp_path, monkeypatch):
     assert alert["status"] == "UNACKNOWLEDGED"
 
 
-def test_simulator_skips_hardware_sensors_when_mqtt_enabled(tmp_path, monkeypatch):
+def test_simulator_skips_hardware_sensors_when_mqtt_enabled(monkeypatch):
     from backend import mqtt_bridge as mb_mod
 
-    monkeypatch.setenv("SMARTFARM_DB_PATH", str(tmp_path / "test_sim_skip.db"))
-    init_db()
     conn = get_db()
     before_count = conn.execute("SELECT COUNT(*) FROM telemetry WHERE zone_id = 1").fetchone()[0]
     conn.close()
@@ -64,9 +58,7 @@ def test_simulator_skips_hardware_sensors_when_mqtt_enabled(tmp_path, monkeypatc
     assert after_z2 > 0
 
 
-def test_mqtt_bridge_syncs_external_toggle_and_suppresses_self_echo(tmp_path, monkeypatch):
-    monkeypatch.setenv("SMARTFARM_DB_PATH", str(tmp_path / "test_mqtt_act.db"))
-    init_db()
+def test_mqtt_bridge_syncs_external_toggle_and_suppresses_self_echo():
     bridge = BackendMqttBridge(echo_guard_sec=2.0)
 
     # 1. External physical toggle from Yolo:Bit -> Broker -> Backend
